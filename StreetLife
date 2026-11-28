@@ -1,0 +1,1392 @@
+-- SCRIPT HUB V3.0
+-- STREET LIFE REMASTERED
+-- WINDUI EDITION
+
+local P = game:GetService("Players")
+local RS = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local HS = game:GetService("HttpService")
+local W = workspace
+
+local me = P.LocalPlayer
+local pg = me:WaitForChild("PlayerGui")
+local env = getgenv and getgenv() or _G
+
+if type(env.StreetCleanup) == "function" then
+    pcall(env.StreetCleanup)
+end
+
+if type(_G.StreetSmartHubStop) == "function" then
+    pcall(_G.StreetSmartHubStop)
+end
+
+local WindUI
+
+for _,url in ipairs({
+    "https://github.com/Footagesus/WindUI/releases/latest/download/main.lua",
+    "https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua"
+}) do
+    local ok,lib = pcall(function()
+        return loadstring(game:HttpGet(url))()
+    end)
+
+    if ok and type(lib) == "table"
+        and type(lib.CreateWindow) == "function" then
+        WindUI = lib
+        break
+    end
+end
+
+if not WindUI then
+    warn("[SCRIPT HUB] WindUI failed to load")
+    return
+end
+
+local cfg = {
+    ESP = false,
+    NPC = false,
+    Health = true,
+    Distance = true,
+    TeamCheck = true,
+    LowPower = false,
+    ESPRange = 450,
+
+    Aim = false,
+    AimNPC = false,
+    AimPart = "Head",
+    RequireTool = true,
+    ShowFOV = true,
+    FOV = 155,
+    Smooth = 30,
+    Silent = false,
+
+    Speed = false,
+    SpeedValue = 21,
+    Boost = false,
+    BoostValue = 5,
+    Stamina = false,
+
+    CameraFOV = 70,
+    AutoSave = true,
+    Theme = "Dark"
+}
+
+local FILE = "StreetHubV3.json"
+
+local saveSupported =
+    type(readfile) == "function"
+    and type(writefile) == "function"
+
+local saveKeys = {
+    "Health","Distance","TeamCheck",
+    "LowPower","ESPRange","AimNPC",
+    "AimPart","RequireTool","ShowFOV",
+    "FOV","Smooth","SpeedValue",
+    "BoostValue","CameraFOV",
+    "AutoSave","Theme"
+}
+
+if saveSupported then
+    pcall(function()
+        local data = HS:JSONDecode(readfile(FILE))
+
+        for _,key in ipairs(saveKeys) do
+            if type(data[key]) == type(cfg[key]) then
+                cfg[key] = data[key]
+            end
+        end
+    end)
+end
+
+local running = true
+local connections = {}
+local markers = {}
+local npcs = {}
+local staminaValues = {}
+local menuOpen = true
+local rayGuard = false
+
+local function save(force)
+    if not saveSupported then return end
+    if not cfg.AutoSave and not force then return end
+
+    local data = {}
+
+    for _,key in ipairs(saveKeys) do
+        data[key] = cfg[key]
+    end
+
+    pcall(function()
+        writefile(FILE,HS:JSONEncode(data))
+    end)
+end
+
+local function connect(signal,fn)
+    local c = signal:Connect(fn)
+    table.insert(connections,c)
+    return c
+end
+
+local function new(class,parent,props)
+    local o = Instance.new(class)
+
+    for k,v in pairs(props or {}) do
+        o[k] = v
+    end
+
+    o.Parent = parent
+    return o
+end
+
+local function notify(title,desc)
+    pcall(function()
+        WindUI:Notify({
+            Title = title,
+            Content = desc,
+            Duration = 3
+        })
+    end)
+end
+
+local vp = W.CurrentCamera
+    and W.CurrentCamera.ViewportSize
+    or Vector2.new(800,600)
+
+local Window = WindUI:CreateWindow({
+    Title = "SCRIPT HUB",
+    Author = "STREET LIFE | V3.0",
+    Icon = "shield",
+    Folder = "StreetLifeHub",
+    Theme = cfg.Theme,
+    Transparent = true,
+    Resizable = true,
+    SideBarWidth = 125,
+    HideSearchBar = false,
+    Size = UDim2.fromOffset(
+        math.min(550,vp.X-24),
+        math.min(420,vp.Y-24)
+    )
+})
+
+local T = {}
+
+for _,item in ipairs({
+    {"Inicio","house"},
+    {"Visuals","eye"},
+    {"Combat","crosshair"},
+    {"Movement","zap"},
+    {"Fondos","image"},
+    {"Settings","settings"},
+    {"Update","refresh-cw"}
+}) do
+    T[item[1]] = Window:Tab({
+        Title = item[1],
+        Icon = item[2]
+    })
+end
+
+pcall(function()
+    Window:EditOpenButton({
+        Title = "SH",
+        Icon = "shield",
+        Enabled = true,
+        Draggable = true,
+        OnlyMobile = false
+    })
+end)
+
+local function info(tab,title,desc)
+    return tab:Paragraph({
+        Title = title,
+        Desc = desc
+    })
+end
+
+local function setInfo(obj,desc)
+    pcall(function()
+        obj:SetDesc(tostring(desc))
+    end)
+end
+
+local controls = {}
+
+local function toggle(tab,title,key,callback)
+    local control = tab:Toggle({
+        Title = title,
+        Value = cfg[key],
+
+        Callback = function(v)
+            cfg[key] = v == true
+
+            if callback then
+                callback(cfg[key])
+            end
+
+            save(key == "AutoSave")
+        end
+    })
+
+    controls[key] = control
+    return control
+end
+
+local function slider(tab,title,key,min,max,step,callback)
+    return tab:Slider({
+        Title = title,
+        Step = step,
+
+        Value = {
+            Min = min,
+            Max = max,
+            Default = math.clamp(cfg[key],min,max)
+        },
+
+        Callback = function(v)
+            cfg[key] = math.clamp(
+                tonumber(v) or cfg[key],
+                min,max
+            )
+
+            if callback then
+                callback(cfg[key])
+            end
+
+            save(false)
+        end
+    })
+end
+
+local function dropdown(tab,title,key,values)
+    return tab:Dropdown({
+        Title = title,
+        Values = values,
+        Value = cfg[key],
+
+        Callback = function(v)
+            if type(v) == "table" then
+                v = v[1]
+            end
+
+            if table.find(values,v) then
+                cfg[key] = v
+                save(false)
+            end
+        end
+    })
+end
+
+-- PROFILE
+
+local avatar = ""
+local executor = "Unknown"
+
+pcall(function()
+    executor = tostring(identifyexecutor())
+end)
+
+pcall(function()
+    avatar = P:GetUserThumbnailAsync(
+        me.UserId,
+        Enum.ThumbnailType.HeadShot,
+        Enum.ThumbnailSize.Size150x150
+    )
+end)
+
+T.Inicio:Paragraph({
+    Title = me.DisplayName,
+    Desc = "@"..me.Name.."\nONLINE",
+    Image = avatar,
+    ImageSize = 48
+})
+
+info(T.Inicio,"Bienvenido, socio",
+    "STREET LIFE V3.0")
+
+info(T.Inicio,"System Detection",
+    "Executor: "..executor..
+    "\nDevice: "..
+    (UIS.TouchEnabled and "Mobile" or "PC")..
+    "\nPlace ID: "..game.PlaceId
+)
+
+local fpsInfo = info(T.Inicio,"FPS","--")
+
+-- CHARACTER UTILITIES
+
+local function humanoid(model)
+    return model and model:FindFirstChildOfClass(
+        "Humanoid"
+    )
+end
+
+local function mainPart(model)
+    return model and (
+        model:FindFirstChild("HumanoidRootPart")
+        or model:FindFirstChild("Head")
+        or model.PrimaryPart
+    )
+end
+
+local function equipped()
+    return me.Character and
+        me.Character:FindFirstChildOfClass(
+            "Tool"
+        ) ~= nil
+end
+
+local function scanNPCs()
+    table.clear(npcs)
+
+    local count = 0
+
+    for _,obj in ipairs(W:GetDescendants()) do
+        if obj:IsA("Humanoid")
+            and obj.Parent
+            and obj.Parent:IsA("Model")
+            and not P:GetPlayerFromCharacter(obj.Parent)
+            and mainPart(obj.Parent) then
+
+            npcs[obj.Parent] = true
+            count += 1
+
+            if count >= 65 then
+                break
+            end
+        end
+    end
+end
+
+-- FOV CIRCLE
+
+local overlay = new("ScreenGui",pg,{
+    Name = "StreetHubV3Overlay",
+    ResetOnSpawn = false,
+    IgnoreGuiInset = true,
+    ScreenInsets = Enum.ScreenInsets.None,
+    DisplayOrder = 20
+})
+
+local ring = new("Frame",overlay,{
+    AnchorPoint = Vector2.new(.5,.5),
+    Position = UDim2.fromScale(.5,.5),
+    Size = UDim2.fromOffset(310,310),
+    BackgroundTransparency = 1,
+    Visible = false,
+    Active = false
+})
+
+new("UICorner",ring,{
+    CornerRadius = UDim.new(1,0)
+})
+
+new("UIStroke",ring,{
+    Color = Color3.fromRGB(70,255,140),
+    Thickness = 1.5,
+    Transparency = .2
+})
+
+local function refreshFOV()
+    ring.Size = UDim2.fromOffset(
+        cfg.FOV*2,cfg.FOV*2
+    )
+
+    ring.Visible =
+        not menuOpen
+        and cfg.ShowFOV
+        and (cfg.Aim or cfg.Silent)
+end
+
+-- ESP ENGINE
+
+local function removeMarker(model)
+    local m = markers[model]
+
+    if not m then return end
+
+    m.Highlight:Destroy()
+    m.Billboard:Destroy()
+
+    markers[model] = nil
+end
+
+local function clearESP()
+    for model in pairs(markers) do
+        removeMarker(model)
+    end
+end
+
+local function addMarker(model,isNPC)
+    if markers[model] then
+        return markers[model]
+    end
+
+    local part = mainPart(model)
+    if not part then return end
+
+    local color = isNPC
+        and Color3.fromRGB(255,200,65)
+        or Color3.fromRGB(70,175,255)
+
+    local h = new("Highlight",model,{
+        Name = "StreetHubHighlight",
+        Adornee = model,
+        FillColor = color,
+        OutlineColor = color,
+        FillTransparency = .85,
+        OutlineTransparency = 0,
+        DepthMode =
+            Enum.HighlightDepthMode.AlwaysOnTop
+    })
+
+    local bb = new("BillboardGui",overlay,{
+        Adornee = part,
+        AlwaysOnTop = true,
+        Size = UDim2.fromOffset(170,48),
+        StudsOffset = Vector3.new(0,3.3,0)
+    })
+
+    local label = new("TextLabel",bb,{
+        Size = UDim2.new(1,0,0,32),
+        BackgroundTransparency = 1,
+        TextColor3 = color,
+        TextStrokeTransparency = .2,
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        Text = model.Name
+    })
+
+    local healthBG = new("Frame",bb,{
+        Position = UDim2.fromOffset(25,35),
+        Size = UDim2.fromOffset(120,6),
+        BackgroundColor3 = Color3.fromRGB(25,25,30),
+        BorderSizePixel = 0
+    })
+
+    local healthFill = new("Frame",healthBG,{
+        Size = UDim2.fromScale(1,1),
+        BackgroundColor3 = Color3.fromRGB(70,255,120),
+        BorderSizePixel = 0
+    })
+
+    markers[model] = {
+        Highlight = h,
+        Billboard = bb,
+        Label = label,
+        HealthBG = healthBG,
+        HealthFill = healthFill
+    }
+
+    return markers[model]
+end
+
+local espCount = 0
+
+local function updateESP()
+    local desired = {}
+    local own = mainPart(me.Character)
+
+    if cfg.ESP then
+        for _,plr in ipairs(P:GetPlayers()) do
+            if plr ~= me and plr.Character then
+                desired[plr.Character] = "Player"
+            end
+        end
+    end
+
+    if cfg.NPC then
+        for model in pairs(npcs) do
+            desired[model] = "NPC"
+        end
+    end
+
+    espCount = 0
+
+    for model,kind in pairs(desired) do
+        local h = humanoid(model)
+        local part = mainPart(model)
+
+        local distance = own and part
+            and (own.Position-part.Position).Magnitude
+            or math.huge
+
+        if not model.Parent
+            or not h
+            or h.Health <= 0
+            or distance > cfg.ESPRange then
+
+            desired[model] = nil
+        else
+            local m = addMarker(model,kind == "NPC")
+
+            if m then
+                m.Billboard.Adornee = part
+
+                local caption = model.Name
+
+                if kind == "NPC" then
+                    caption = "NPC | "..caption
+                end
+
+                if cfg.Distance then
+                    caption ..= "\n"..
+                        math.floor(distance).." studs"
+                end
+
+                m.Label.Text = caption
+                m.HealthBG.Visible = cfg.Health
+
+                local health = math.clamp(
+                    h.Health/math.max(1,h.MaxHealth),
+                    0,1
+                )
+
+                m.HealthFill.Size =
+                    UDim2.fromScale(health,1)
+
+                m.HealthFill.BackgroundColor3 =
+                    Color3.fromRGB(255,65,65):Lerp(
+                        Color3.fromRGB(70,255,120),
+                        health
+                    )
+
+                espCount += 1
+            end
+        end
+    end
+
+    for model in pairs(markers) do
+        if not desired[model] then
+            removeMarker(model)
+        end
+    end
+end
+
+-- VISUALS MENU
+
+toggle(T.Visuals,"Player ESP","ESP")
+toggle(T.Visuals,"NPC ESP","NPC",function(v)
+    if v then scanNPCs() end
+end)
+
+toggle(T.Visuals,"Health Bars","Health")
+toggle(T.Visuals,"Distance Indicator","Distance")
+
+slider(T.Visuals,"ESP Distance",
+    "ESPRange",100,900,50)
+
+toggle(T.Visuals,"Low Performance Mode","LowPower")
+
+local espInfo = info(
+    T.Visuals,"ESP Status","Waiting..."
+)
+
+-- AIMBOT ENGINE
+
+local function targetPart(model)
+    if not model then return end
+
+    if cfg.AimPart == "Head" then
+        return model:FindFirstChild("Head")
+            or mainPart(model)
+    end
+
+    return model:FindFirstChild("UpperTorso")
+        or model:FindFirstChild("Torso")
+        or mainPart(model)
+end
+
+local function getBestTarget()
+    local cam = W.CurrentCamera
+
+    if not cam then return nil end
+
+    local middle = cam.ViewportSize/2
+    local best
+    local bestDistance = cfg.FOV
+
+    local function consider(model)
+        if not model or not model.Parent
+            or model == me.Character then
+            return
+        end
+
+        local h = humanoid(model)
+        local part = targetPart(model)
+
+        if not h or h.Health <= 0 or not part then
+            return
+        end
+
+        local other = P:GetPlayerFromCharacter(model)
+
+        if other and cfg.TeamCheck
+            and me.Team and other.Team == me.Team
+            and not me.Neutral and not other.Neutral then
+            return
+        end
+
+        local pos,visible =
+            cam:WorldToViewportPoint(part.Position)
+
+        if not visible or pos.Z <= 0 then return end
+
+        local distance = (
+            Vector2.new(pos.X,pos.Y)-middle
+        ).Magnitude
+
+        if distance >= bestDistance then return end
+
+        local params = RaycastParams.new()
+
+        params.FilterType =
+            Enum.RaycastFilterType.Exclude
+
+        params.FilterDescendantsInstances =
+            me.Character and {me.Character} or {}
+
+        rayGuard = true
+
+        local ok,hit = pcall(function()
+            return W:Raycast(
+                cam.CFrame.Position,
+                part.Position-cam.CFrame.Position,
+                params
+            )
+        end)
+
+        rayGuard = false
+
+        if not ok or (
+            hit and not hit.Instance:IsDescendantOf(model)
+        ) then return end
+
+        best = part
+        bestDistance = distance
+    end
+
+    for _,plr in ipairs(P:GetPlayers()) do
+        if plr ~= me then
+            consider(plr.Character)
+        end
+    end
+
+    if cfg.AimNPC then
+        for model in pairs(npcs) do
+            consider(model)
+        end
+    end
+
+    return best
+end
+
+-- EXPERIMENTAL LOCAL SILENT AIM
+
+local silentState = env.StreetSilentHook
+
+if type(silentState) ~= "table" then
+    silentState = {Installed = false}
+    env.StreetSilentHook = silentState
+end
+
+silentState.Resolve = function(self,args)
+    if not running or not cfg.Silent
+        or menuOpen or rayGuard
+        or self ~= W or not equipped() then
+        return false
+    end
+
+    if typeof(args[1]) ~= "Vector3"
+        or typeof(args[2]) ~= "Vector3"
+        or args[2].Magnitude <= 0 then
+        return false
+    end
+
+    local part = getBestTarget()
+
+    if not part then return false end
+
+    local direction = part.Position-args[1]
+
+    if direction.Magnitude < .5 then
+        return false
+    end
+
+    args[2] =
+        direction.Unit*args[2].Magnitude
+
+    return true
+end
+
+local function enableSilent()
+    if silentState.Installed then return true end
+
+    if type(hookmetamethod) ~= "function"
+        or type(getnamecallmethod) ~= "function" then
+        return false
+    end
+
+    local original
+
+    local ok = pcall(function()
+        original = hookmetamethod(
+            game,"__namecall",
+            function(self,...)
+                if silentState.Resolve
+                    and getnamecallmethod() == "Raycast" then
+
+                    local args = table.pack(...)
+
+                    local success,changed = pcall(
+                        silentState.Resolve,self,args
+                    )
+
+                    if success and changed then
+                        return original(
+                            self,
+                            table.unpack(args,1,args.n)
+                        )
+                    end
+                end
+
+                return original(self,...)
+            end
+        )
+    end)
+
+    silentState.Installed =
+        ok and type(original) == "function"
+
+    return silentState.Installed
+end
+
+-- COMBAT MENU
+
+toggle(T.Combat,"Aimbot","Aim")
+
+toggle(T.Combat,"Silent Aim (Experimental)",
+    "Silent",function(v)
+
+    if v and not enableSilent() then
+        cfg.Silent = false
+
+        notify(
+            "SCRIPT HUB",
+            "Silent Aim unsupported"
+        )
+    end
+end)
+
+toggle(T.Combat,"Target NPC","AimNPC",function(v)
+    if v then scanNPCs() end
+end)
+
+toggle(T.Combat,"Team Check","TeamCheck")
+toggle(T.Combat,"Require Weapon","RequireTool")
+toggle(T.Combat,"Show FOV","ShowFOV")
+
+dropdown(T.Combat,"Target Part",
+    "AimPart",{"Head","Torso"})
+
+slider(T.Combat,"Aim FOV","FOV",60,290,5)
+slider(T.Combat,"Smoothness","Smooth",5,90,5)
+
+local aimInfo = info(T.Combat,"Aim Status","OFF")
+
+local target
+local aimTime = 0
+
+local renderName =
+    "STREET_AIM_"..HS:GenerateGUID(false)
+
+RS:BindToRenderStep(
+    renderName,
+    Enum.RenderPriority.Camera.Value+1,
+    function(dt)
+
+        if not running then return end
+
+        if not cfg.Aim or menuOpen
+            or UIS:GetFocusedTextBox()
+            or (cfg.RequireTool and not equipped()) then
+
+            target = nil
+            aimTime = 0
+            return
+        end
+
+        aimTime += dt
+
+        if aimTime >= .08 then
+            aimTime = 0
+            target = getBestTarget()
+        end
+
+        local cam = W.CurrentCamera
+
+        if cam and target and target.Parent then
+            local h = humanoid(target.Parent)
+
+            if h and h.Health > 0 then
+                local direction =
+                    target.Position-cam.CFrame.Position
+
+                if direction.Magnitude > .3 then
+                    cam.CFrame = cam.CFrame:Lerp(
+                        CFrame.lookAt(
+                            cam.CFrame.Position,
+                            target.Position
+                        ),
+                        1-math.exp(-dt*cfg.Smooth/2)
+                    )
+                end
+            end
+        end
+    end
+)
+
+-- MOVEMENT ENGINE
+
+local speedHum
+local originalSpeed
+local appliedSpeed
+
+local originalFOV = W.CurrentCamera
+    and W.CurrentCamera.FieldOfView or 70
+
+local function restoreSpeed()
+    if speedHum and speedHum.Parent
+        and originalSpeed
+        and speedHum.WalkSpeed == appliedSpeed then
+
+        speedHum.WalkSpeed = originalSpeed
+    end
+
+    speedHum = nil
+    originalSpeed = nil
+    appliedSpeed = nil
+end
+
+local function updateSpeed()
+    if not cfg.Speed and not cfg.Boost then
+        restoreSpeed()
+        return
+    end
+
+    local h = humanoid(me.Character)
+
+    if not h or h.Health <= 0 then return end
+
+    if speedHum ~= h then
+        restoreSpeed()
+        speedHum = h
+        originalSpeed = h.WalkSpeed
+    end
+
+    appliedSpeed = math.clamp(
+        (cfg.Speed and cfg.SpeedValue or originalSpeed)
+        +(cfg.Boost and cfg.BoostValue or 0),
+        0,60
+    )
+
+    h.WalkSpeed = appliedSpeed
+end
+
+-- LOCAL STAMINA
+
+local function isStamina(name)
+    name = name:lower()
+
+    if name:find("max")
+        or name:find("regen")
+        or name:find("rate") then
+        return false
+    end
+
+    for _,word in ipairs({
+        "stamina","energy","endurance",
+        "sprint","resistencia"
+    }) do
+        if name == word
+            or name:find(word.."value",1,true)
+            or name:find("current"..word,1,true) then
+            return true
+        end
+    end
+
+    return false
+end
+
+local function scanStamina()
+    table.clear(staminaValues)
+
+    local seen = {}
+    local roots = {me,pg}
+
+    if me.Character then
+        table.insert(roots,me.Character)
+    end
+
+    for _,root in ipairs(roots) do
+        for _,obj in ipairs(root:GetDescendants()) do
+            if not seen[obj]
+                and (
+                    obj:IsA("NumberValue")
+                    or obj:IsA("IntValue")
+                )
+                and isStamina(obj.Name) then
+
+                seen[obj] = true
+
+                local cap = obj.Parent and (
+                    obj.Parent:FindFirstChild("MaxStamina")
+                    or obj.Parent:FindFirstChild("MaxEnergy")
+                )
+
+                local maximum =
+                    cap and cap:IsA("ValueBase")
+                    and tonumber(cap.Value)
+
+                table.insert(staminaValues,{
+                    Object = obj,
+                    Maximum = math.clamp(
+                        maximum or math.max(obj.Value,100),
+                        1,10000
+                    )
+                })
+            end
+        end
+
+        for key,value in pairs(root:GetAttributes()) do
+            if type(value) == "number"
+                and isStamina(key) then
+
+                table.insert(staminaValues,{
+                    Object = root,
+                    Key = key,
+                    Maximum = math.clamp(
+                        tonumber(
+                            root:GetAttribute("MaxStamina")
+                            or root:GetAttribute("MaxEnergy")
+                        ) or math.max(value,100),
+                        1,10000
+                    )
+                })
+            end
+        end
+    end
+
+    return #staminaValues
+end
+
+local function refillStamina()
+    if not cfg.Stamina then return end
+
+    for _,data in ipairs(staminaValues) do
+        if data.Object and data.Object.Parent then
+            pcall(function()
+                if data.Key then
+                    data.Object:SetAttribute(
+                        data.Key,data.Maximum
+                    )
+                else
+                    data.Object.Value = data.Maximum
+                end
+            end)
+        end
+    end
+end
+
+-- MOVEMENT MENU
+
+toggle(T.Movement,"Custom Speed","Speed")
+
+slider(T.Movement,"Walk Speed",
+    "SpeedValue",16,38,1)
+
+toggle(T.Movement,"Speed Boost","Boost")
+
+slider(T.Movement,"Boost Amount",
+    "BoostValue",2,10,1)
+
+toggle(T.Movement,"Infinity Stamina",
+    "Stamina",function(v)
+
+    if v then
+        local count = scanStamina()
+
+        if count == 0 then
+            cfg.Stamina = false
+
+            notify(
+                "SCRIPT HUB",
+                "No editable stamina found"
+            )
+        else
+            notify(
+                "SCRIPT HUB",
+                "Stamina values: "..count
+            )
+        end
+    end
+end)
+
+slider(T.Movement,"Camera FOV",
+    "CameraFOV",60,100,5,function(v)
+
+    if W.CurrentCamera then
+        W.CurrentCamera.FieldOfView = v
+    end
+end)
+
+local movementInfo = info(
+    T.Movement,"Movement Status","OFF"
+)
+
+-- BACKGROUND
+
+local backgroundID = ""
+
+T.Fondos:Input({
+    Title = "Background Image ID",
+    Placeholder = "Roblox asset ID",
+
+    Callback = function(v)
+        backgroundID = tostring(v)
+    end
+})
+
+T.Fondos:Button({
+    Title = "Apply Background",
+    Icon = "image",
+
+    Callback = function()
+
+        local id = backgroundID:match("^%d+$")
+            or backgroundID:match(
+                "^rbxassetid://(%d+)$"
+            )
+
+        if not id then
+            notify("SCRIPT HUB","Invalid image ID")
+            return
+        end
+
+        local ok,err = pcall(function()
+            Window:SetBackgroundImage(
+                "rbxassetid://"..id
+            )
+        end)
+
+        if not ok then
+            notify("Background",tostring(err))
+        end
+    end
+})
+
+T.Fondos:Slider({
+    Title = "Background Transparency",
+    Step = .05,
+
+    Value = {
+        Min = 0,
+        Max = 1,
+        Default = .35
+    },
+
+    Callback = function(v)
+        pcall(function()
+            Window:SetBackgroundImageTransparency(v)
+        end)
+    end
+})
+
+-- SETTINGS
+
+local themes = {}
+
+pcall(function()
+    for name in pairs(WindUI:GetThemes()) do
+        table.insert(themes,name)
+    end
+    table.sort(themes)
+end)
+
+if #themes > 0 then
+    T.Settings:Dropdown({
+        Title = "Interface Theme",
+        Values = themes,
+        Value = cfg.Theme,
+
+        Callback = function(v)
+            if type(v) == "table" then
+                v = v[1]
+            end
+
+            cfg.Theme = v
+
+            pcall(function()
+                WindUI:SetTheme(v)
+            end)
+
+            save(false)
+        end
+    })
+end
+
+toggle(T.Settings,"Auto Save","AutoSave")
+
+T.Settings:Button({
+    Title = "Save Settings",
+
+    Callback = function()
+        save(true)
+
+        notify(
+            "SCRIPT HUB",
+            saveSupported
+                and "Save requested"
+                or "Storage unavailable"
+        )
+    end
+})
+
+T.Settings:Button({
+    Title = "Quick Diagnostics",
+
+    Callback = function()
+        scanNPCs()
+
+        local count = 0
+
+        for _ in pairs(npcs) do
+            count += 1
+        end
+
+        notify(
+            "Diagnostics",
+            "NPC: "..count..
+            " | Stamina: "..scanStamina()
+        )
+    end
+})
+
+T.Settings:Button({
+    Title = "Stop All Functions",
+
+    Callback = function()
+        for _,key in ipairs({
+            "Aim","Silent","ESP","NPC",
+            "Speed","Boost","Stamina"
+        }) do
+
+            cfg[key] = false
+
+            pcall(function()
+                controls[key]:Set(false)
+            end)
+        end
+
+        clearESP()
+        restoreSpeed()
+        refreshFOV()
+
+        notify("SCRIPT HUB","All functions disabled")
+    end
+})
+
+T.Settings:Button({
+    Title = "Restore Camera",
+
+    Callback = function()
+        cfg.CameraFOV = originalFOV
+
+        if W.CurrentCamera then
+            W.CurrentCamera.FieldOfView = originalFOV
+        end
+    end
+})
+
+info(T.Settings,"Aviso",
+    "No soy responsable si te banean. "..
+    "Usa este script bajo tu propia responsabilidad."
+)
+
+-- UPDATE
+
+info(T.Update,"STREET LIFE V3.0",
+    "+ WindUI Library\n"..
+    "+ Player ESP\n"..
+    "+ NPC ESP\n"..
+    "+ Health Bars\n"..
+    "+ Aimbot\n"..
+    "+ Experimental Silent Aim\n"..
+    "+ Speed Boost\n"..
+    "+ Local Stamina\n"..
+    "+ Custom Background\n"..
+    "+ FPS Profile\n"..
+    "+ Auto Save"
+)
+
+-- PERFORMANCE
+
+local fpsFrames = 0
+local fpsTime = 0
+local moduleTime = 0
+local npcTime = 0
+
+connect(RS.RenderStepped,function(dt)
+    if not running then return end
+
+    fpsFrames += 1
+    fpsTime += dt
+
+    refreshFOV()
+
+    if fpsTime >= 1 then
+        setInfo(
+            fpsInfo,
+            "FPS: "..math.floor(fpsFrames/fpsTime)
+        )
+
+        setInfo(espInfo,
+            "Detected targets: "..espCount)
+
+        setInfo(aimInfo,
+            cfg.Aim and (
+                target and target.Parent
+                    and "Target: "..target.Parent.Name
+                    or "Searching..."
+            ) or (
+                cfg.Silent
+                    and "Silent Aim enabled"
+                    or "OFF"
+            )
+        )
+
+        local h = humanoid(me.Character)
+
+        setInfo(movementInfo,
+            "Speed: "..(h and h.WalkSpeed or 0)..
+            "\nStamina references: "..#staminaValues
+        )
+
+        fpsFrames = 0
+        fpsTime = 0
+    end
+end)
+
+connect(RS.Heartbeat,function(dt)
+    if not running then return end
+
+    moduleTime += dt
+    npcTime += dt
+
+    if npcTime >= (cfg.LowPower and 6 or 3) then
+        npcTime = 0
+
+        if cfg.NPC or cfg.AimNPC then
+            pcall(scanNPCs)
+        end
+    end
+
+    if moduleTime >= (cfg.LowPower and .7 or .3) then
+        moduleTime = 0
+
+        pcall(updateESP)
+        pcall(updateSpeed)
+        pcall(refillStamina)
+    end
+end)
+
+connect(me.CharacterRemoving,function()
+    restoreSpeed()
+    target = nil
+    table.clear(staminaValues)
+end)
+
+connect(me.CharacterAdded,function()
+    task.wait(1)
+
+    if running and cfg.Stamina then
+        scanStamina()
+    end
+end)
+
+-- WINDOW EVENTS
+
+pcall(function()
+    Window:OnClose(function()
+        menuOpen = false
+        refreshFOV()
+    end)
+end)
+
+pcall(function()
+    Window:OnOpen(function()
+        menuOpen = true
+        refreshFOV()
+    end)
+end)
+
+-- CLEANUP
+
+local function cleanup(destroyWindow)
+    if not running then return end
+
+    running = false
+    cfg.Silent = false
+    silentState.Resolve = nil
+
+    save(false)
+    restoreSpeed()
+    clearESP()
+
+    pcall(function()
+        RS:UnbindFromRenderStep(renderName)
+    end)
+
+    for _,c in ipairs(connections) do
+        c:Disconnect()
+    end
+
+    if W.CurrentCamera then
+        W.CurrentCamera.FieldOfView = originalFOV
+    end
+
+    overlay:Destroy()
+
+    if destroyWindow ~= false then
+        pcall(function()
+            Window:Destroy()
+        end)
+    end
+
+    env.StreetCleanup = nil
+end
+
+env.StreetCleanup = cleanup
+
+T.Settings:Button({
+    Title = "Unload Script Hub",
+    Callback = function()
+        cleanup()
+    end
+})
+
+pcall(function()
+    Window:OnDestroy(function()
+        cleanup(false)
+    end)
+end)
+
+pcall(function()
+    Window:Open()
+    T.Inicio:Select()
+end)
+
+notify(
+    "SCRIPT HUB | STREET LIFE",
+    "¡Bienvenido, socio!"
+)
+
+print("[SCRIPT HUB STREET LIFE V3.0]")
