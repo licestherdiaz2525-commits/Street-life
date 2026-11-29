@@ -1,4 +1,4 @@
--- SCRIPT HUB V2.9
+-- SCRIPT HUB V3.0
 -- STREET LIFE REMASTERED
 -- WINDUI PERFORMANCE EDITION
 -- NO STAMINA MODULE
@@ -6,8 +6,6 @@
 local P = game:GetService("Players")
 local RS = game:GetService("RunService")
 local PPS = game:GetService("ProximityPromptService")
-local HS = game:GetService("HttpService")
-local UIS = game:GetService("UserInputService")
 
 local me = P.LocalPlayer
 if not me then return end
@@ -17,36 +15,132 @@ if not pg then return end
 
 local env = getgenv and getgenv() or _G
 
+-- Disable previous stamina module
+
 env.SHStaminaRunning = false
 
 if type(env.SHStreetCleanup) == "function" then
     pcall(env.SHStreetCleanup)
 end
 
--- WINDUI LIBRARY
-
+-- WINDUI + ADAPTADOR DE INTERFAZ V3.0
 local WindUI
-
-for _,url in ipairs({
+for _, url in ipairs({
     "https://github.com/Footagesus/WindUI/releases/latest/download/main.lua",
     "https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua"
 }) do
-
-    local ok,result = pcall(function()
+    local ok, lib = pcall(function()
         return loadstring(game:HttpGet(url))()
     end)
-
-    if ok and type(result) == "table"
-        and type(result.CreateWindow) == "function" then
-
-        WindUI = result
+    if ok and type(lib) == "table" and type(lib.CreateWindow) == "function" then
+        WindUI = lib
         break
     end
 end
-
 if not WindUI then
     warn("[SH] WindUI loading failed")
     return
+end
+
+local Rayfield = {} -- Adaptador; no carga Rayfield
+local windWindow, configFile
+local saving, queued = false, false
+
+local function saveUI()
+    if not saving or not configFile or queued then return end
+    queued = true
+    task.delay(.25, function()
+        queued = false
+        if saving and configFile then
+            local ok, err = pcall(function() configFile:Save() end)
+            if not ok then warn("[SH Config]", err) end
+        end
+    end)
+end
+
+local function callback(o)
+    return function(v)
+        if o.Callback then o.Callback(v) end
+        saveUI()
+    end
+end
+
+function Rayfield:Notify(o)
+    WindUI:Notify({Title=o.Title, Content=o.Content, Duration=o.Duration or 3})
+end
+
+function Rayfield:CreateWindow(o)
+    local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(800,600)
+    windWindow = WindUI:CreateWindow({
+        Title = "SCRIPT HUB",
+        Author = "STREET LIFE | V3.0 WINDUI",
+        Icon = "shield",
+        Folder = "StreetLifeWindUI",
+        Theme = "Dark",
+        Resizable = true,
+        HideSearchBar = false,
+        SideBarWidth = 125,
+        Size = UDim2.fromOffset(math.max(250,math.min(550,vp.X-24)),math.max(220,math.min(420,vp.Y-24)))
+    })
+    pcall(function()
+        windWindow:EditOpenButton({Title="SH",Icon="shield",Enabled=true,Draggable=true,OnlyMobile=false})
+    end)
+    if o.ConfigurationSaving and o.ConfigurationSaving.Enabled then
+        pcall(function()
+            configFile = windWindow.ConfigManager:CreateConfig("StreetLife_V28")
+        end)
+    end
+    local wrapper = {}
+    local icons = {Combat="crosshair",Visuals="eye",Player="user",Performance="gauge",Settings="settings"}
+    function wrapper:CreateTab(name)
+        local tab = windWindow:Tab({Title=name,Icon=icons[name] or "settings"})
+        local target = tab
+        local t = {}
+        function t:CreateSection(title)
+            target = tab:Section({Title=title})
+            return target
+        end
+        function t:CreateToggle(a)
+            return target:Toggle({Title=a.Name,Value=a.CurrentValue,Flag=a.Flag,Callback=callback(a)})
+        end
+        function t:CreateSlider(a)
+            return target:Slider({Title=a.Name,Flag=a.Flag,Step=a.Increment,Value={Min=a.Range[1],Max=a.Range[2],Default=a.CurrentValue},Callback=callback(a)})
+        end
+        function t:CreateDropdown(a)
+            return target:Dropdown({Title=a.Name,Values=a.Options,Value=a.CurrentOption[1],Flag=a.Flag,Callback=callback(a)})
+        end
+        function t:CreateColorPicker(a)
+            return target:Colorpicker({Title=a.Name,Default=a.Color,Flag=a.Flag,Callback=callback(a)})
+        end
+        function t:CreateParagraph(a)
+            local p = target:Paragraph({Title=a.Title,Desc=a.Content})
+            return {Set=function(_,v)
+                if v.Title then p:SetTitle(v.Title) end
+                if v.Content then p:SetDesc(v.Content) end
+            end}
+        end
+        function t:CreateButton(a)
+            return target:Button({Title=a.Name,Callback=a.Callback})
+        end
+        return t
+    end
+    return wrapper
+end
+
+function Rayfield:LoadConfiguration()
+    if configFile then
+        local ok,err = pcall(function() configFile:Load() end)
+        if not ok then warn("[SH Config Load]",err) end
+        saving = true
+    end
+end
+
+function Rayfield:Destroy()
+    if saving and configFile then
+        pcall(function() configFile:Save() end)
+    end
+    saving = false
+    if windWindow then windWindow:Destroy() end
 end
 
 -- COLORS
@@ -86,12 +180,7 @@ local cfg = {
     Color = C.Purple,
 
     Performance = true,
-    InstantTouch = false,
-
-    AutoSave = true,
-    Theme = "Dark",
-    Background = "",
-    BackgroundTransparency = 0.4
+    InstantTouch = false
 }
 
 local running = true
@@ -104,21 +193,16 @@ local durations = {}
 
 local lockedTarget
 local hitboxToggle
-local menuOpen = true
-
-local controls = {}
-
--- REMOVE OLD INTERFACES
 
 for _,name in ipairs({
     "SH_V271",
     "SH_V28",
     "SH_V29",
+    "SH_V291",
     "SH_Compact_V26",
     "SH_Compact_V25",
     "SH_Compact_V24"
 }) do
-
     local old = pg:FindFirstChild(name)
 
     if old then
@@ -127,246 +211,60 @@ for _,name in ipairs({
 end
 
 local container = Instance.new("ScreenGui")
-
-container.Name = "SH_V29"
+container.Name = "SH_V28"
 container.ResetOnSpawn = false
-container.IgnoreGuiInset = true
 container.Parent = pg
 
--- AUTO SAVE
-
-local FILE = "SH_StreetLife_WindUI_V29.json"
+-- AUTO SAVE SUPPORT
 
 local canSave =
     type(writefile) == "function"
     and type(readfile) == "function"
+    and type(isfile) == "function"
+    and type(isfolder) == "function"
+    and type(makefolder) == "function"
 
-if canSave then
+-- RAYFIELD WINDOW
 
-    pcall(function()
+local Window = Rayfield:CreateWindow({
+    Name = "SCRIPT HUB | STREET LIFE",
+    LoadingTitle = "SCRIPT HUB",
+    LoadingSubtitle = "ADMIN EDITION V3.0",
+    ShowText = "SH",
+    Theme = "Default",
 
-        local data = HS:JSONDecode(
-            readfile(FILE)
-        )
+    ConfigurationSaving = {
+        Enabled = canSave,
+        FolderName = "ScriptHub",
+        FileName = "StreetLife_V24"
+    },
 
-        for key,value in pairs(cfg) do
+    Discord = {
+        Enabled = false
+    },
 
-            if key == "Color" then
-
-                if type(data[key]) == "table" then
-
-                    cfg.Color = Color3.new(
-                        math.clamp(data[key][1],0,1),
-                        math.clamp(data[key][2],0,1),
-                        math.clamp(data[key][3],0,1)
-                    )
-                end
-
-            elseif type(data[key]) == type(value) then
-
-                cfg[key] = data[key]
-            end
-        end
-    end)
-end
-
-cfg.Size = math.clamp(cfg.Size,1.1,2)
-cfg.HitboxRange = math.clamp(cfg.HitboxRange,25,250)
-cfg.MaxTargets = math.floor(
-    math.clamp(cfg.MaxTargets,1,10)
-)
-
-cfg.AimRadius = math.clamp(cfg.AimRadius,40,300)
-cfg.AimDistance = math.clamp(cfg.AimDistance,50,800)
-cfg.AimSmoothness = math.clamp(cfg.AimSmoothness,2,25)
-
-cfg.Transparency = math.clamp(cfg.Transparency,50,100)
-cfg.ESPSize = math.clamp(cfg.ESPSize,60,130)
-cfg.MaxDistance = math.clamp(cfg.MaxDistance,100,2000)
-
-if cfg.Part ~= "Head" and cfg.Part ~= "Torso" then
-    cfg.Part = "Torso"
-end
-
-if cfg.AimPart ~= "Head" and cfg.AimPart ~= "Torso" then
-    cfg.AimPart = "Head"
-end
-
--- Active functions start disabled after reinjection.
-
-cfg.Hitbox = false
-cfg.AimLock = false
-cfg.InstantTouch = false
-
-local function save(force)
-
-    if not canSave then return false end
-
-    if not cfg.AutoSave and not force then
-        return false
-    end
-
-    local data = {}
-
-    for key,value in pairs(cfg) do
-
-        if typeof(value) == "Color3" then
-
-            data[key] = {
-                value.R,
-                value.G,
-                value.B
-            }
-
-        else
-
-            data[key] = value
-        end
-    end
-
-    return pcall(function()
-
-        writefile(
-            FILE,
-            HS:JSONEncode(data)
-        )
-    end)
-end
-
-local saveQueued = false
-
-local function queueSave()
-
-    if saveQueued then return end
-
-    saveQueued = true
-
-    task.delay(.3,function()
-
-        saveQueued = false
-
-        if running then
-            save(false)
-        end
-    end)
-end
-
--- NOTIFICATIONS
-
-local function notify(title,content,duration)
-
-    pcall(function()
-
-        WindUI:Notify({
-            Title = title,
-            Content = content,
-            Duration = duration or 3
-        })
-    end)
-end
-
--- WINDUI WINDOW
-
-local vp = workspace.CurrentCamera
-    and workspace.CurrentCamera.ViewportSize
-    or Vector2.new(800,600)
-
-local theme = "Dark"
-
-pcall(function()
-
-    if WindUI:GetThemes()[cfg.Theme] then
-        theme = cfg.Theme
-    end
-end)
-
-local Window = WindUI:CreateWindow({
-
-    Title = "SCRIPT HUB",
-
-    Author = "STREET LIFE | PERFORMANCE V2.9",
-
-    Icon = "shield",
-
-    Folder = "StreetLifeWindUI",
-
-    Theme = theme,
-
-    Transparent = true,
-
-    Resizable = true,
-
-    HideSearchBar = false,
-
-    SideBarWidth = 125,
-
-    Size = UDim2.fromOffset(
-
-        math.max(260,math.min(550,vp.X-24)),
-
-        math.max(240,math.min(420,vp.Y-24))
-    )
+    KeySystem = false
 })
 
-pcall(function()
+local Combat = Window:CreateTab("Combat",0)
+local Visuals = Window:CreateTab("Visuals",0)
+local PlayerTab = Window:CreateTab("Player",0)
+local Performance = Window:CreateTab("Performance",0)
+local Settings = Window:CreateTab("Settings",0)
 
-    Window:EditOpenButton({
-        Title = "SH",
-        Icon = "shield",
-        Enabled = true,
-        Draggable = true,
-        OnlyMobile = false
-    })
-end)
-
--- TABS
-
-local Home = Window:Tab({
-    Title = "Inicio",
-    Icon = "house"
+Rayfield:Notify({
+    Title = "ADVERTENCIA",
+    Content = "No somos responsables si te banean. Usa este script bajo tu propia responsabilidad.",
+    Duration = 8
 })
 
-local Combat = Window:Tab({
-    Title = "Combat",
-    Icon = "crosshair"
-})
-
-local Visuals = Window:Tab({
-    Title = "Visuals",
-    Icon = "eye"
-})
-
-local PlayerTab = Window:Tab({
-    Title = "Player",
-    Icon = "user"
-})
-
-local Performance = Window:Tab({
-    Title = "Performance",
-    Icon = "gauge"
-})
-
-local Background = Window:Tab({
-    Title = "Fondos",
-    Icon = "image"
-})
-
-local Settings = Window:Tab({
-    Title = "Settings",
-    Icon = "settings"
-})
-
-local Update = Window:Tab({
-    Title = "Update",
-    Icon = "refresh-cw"
-})
-
+--==================================
 -- UTILITIES
+--==================================
 
 local function connect(signal,callback)
 
     local c = signal:Connect(callback)
-
     table.insert(connections,c)
 
     return c
@@ -387,7 +285,7 @@ end
 
 local function hum(p)
 
-    return p and p.Character
+    return p.Character
         and p.Character:FindFirstChildOfClass(
             "Humanoid"
         )
@@ -396,13 +294,12 @@ end
 local function alive(p)
 
     local h = hum(p)
-
     return h and h.Health > 0
 end
 
 local function root(p)
 
-    return p and p.Character
+    return p.Character
         and p.Character:FindFirstChild(
             "HumanoidRootPart"
         )
@@ -410,12 +307,11 @@ end
 
 local function body(p,name)
 
-    local char = p and p.Character
+    local char = p.Character
 
     if not char then return nil end
 
     if name == "Head" then
-
         return char:FindFirstChild("Head")
     end
 
@@ -423,181 +319,9 @@ local function body(p,name)
         or char:FindFirstChild("Torso")
 end
 
--- WINDUI HELPERS
-
-local function info(tab,title,desc)
-
-    return tab:Paragraph({
-        Title = title,
-        Desc = desc
-    })
-end
-
-local function setInfo(obj,value)
-
-    pcall(function()
-
-        obj:SetDesc(tostring(value))
-    end)
-end
-
-local function toggle(tab,name,key,callback)
-
-    local control = tab:Toggle({
-
-        Title = name,
-
-        Value = cfg[key],
-
-        Callback = function(value)
-
-            if not running then return end
-
-            cfg[key] = value == true
-
-            if callback then
-                callback(cfg[key])
-            end
-
-            queueSave()
-        end
-    })
-
-    controls[key] = control
-
-    return control
-end
-
-local function slider(
-    tab,name,key,min,max,step,callback
-)
-
-    return tab:Slider({
-
-        Title = name,
-
-        Step = step,
-
-        Value = {
-
-            Min = min,
-
-            Max = max,
-
-            Default = cfg[key]
-        },
-
-        Callback = function(value)
-
-            if not running then return end
-
-            cfg[key] = math.clamp(
-                tonumber(value) or cfg[key],
-                min,max
-            )
-
-            if callback then
-                callback(cfg[key])
-            end
-
-            queueSave()
-        end
-    })
-end
-
-local function dropdown(
-    tab,name,key,values,callback
-)
-
-    return tab:Dropdown({
-
-        Title = name,
-
-        Values = values,
-
-        Value = cfg[key],
-
-        Callback = function(value)
-
-            if type(value) == "table" then
-                value = value[1]
-            end
-
-            if not table.find(values,value) then
-                return
-            end
-
-            cfg[key] = value
-
-            if callback then
-                callback(value)
-            end
-
-            queueSave()
-        end
-    })
-end
-
--- PROFILE
-
-local avatar = ""
-local executor = "Unknown"
-
-pcall(function()
-
-    executor = tostring(identifyexecutor())
-end)
-
-pcall(function()
-
-    avatar = P:GetUserThumbnailAsync(
-
-        me.UserId,
-
-        Enum.ThumbnailType.HeadShot,
-
-        Enum.ThumbnailSize.Size150x150
-    )
-end)
-
-Home:Paragraph({
-
-    Title = me.DisplayName,
-
-    Desc = "@"..me.Name.."\nONLINE",
-
-    Image = avatar,
-
-    ImageSize = 48
-})
-
-info(
-    Home,
-
-    "Bienvenido, socio",
-
-    "SCRIPT HUB V2.9 PERFORMANCE"
-)
-
-info(
-    Home,
-
-    "System Detection",
-
-    "Executor: "..executor..
-
-    "\nDevice: "..
-
-    (UIS.TouchEnabled and "Mobile" or "PC")..
-
-    "\nPlace ID: "..game.PlaceId
-)
-
-local homeFPS = info(
-    Home,"Performance","FPS: --"
-)
-
+--==================================
 -- FRIEND PROTECTION
+--==================================
 
 local function friendStatus(p)
 
@@ -606,18 +330,13 @@ local function friendStatus(p)
     local data = friends[p.UserId]
 
     if not data or (
-
         not data.Pending
         and os.clock()-data.Time > 60
-
     ) then
-
-        local previous = data and data.Friend
 
         data = {
             Pending = true,
-            Time = os.clock(),
-            Friend = previous
+            Time = os.clock()
         }
 
         friends[p.UserId] = data
@@ -651,12 +370,7 @@ local function friendStatus(p)
             data.Time = os.clock()
 
             if ok and type(result) == "boolean" then
-
                 data.Friend = result
-
-            else
-
-                data.Friend = nil
             end
         end)
     end
@@ -667,17 +381,15 @@ end
 local function enemy(p)
 
     return p ~= nil
-
         and p ~= me
-
         and p.Parent == P
-
         and alive(p)
-
         and friendStatus(p) == false
 end
 
+--==================================
 -- HITBOX RESTORE
+--==================================
 
 local function sameSize(a,b)
 
@@ -693,19 +405,14 @@ local function restoreHitbox(part)
     if data.Box then
 
         pcall(function()
-
             data.Box:Destroy()
         end)
     end
 
     if part.Parent
-
-        and sameSize(
-            part.Size,data.Applied
-        ) then
+        and sameSize(part.Size,data.Applied) then
 
         pcall(function()
-
             part.Size = data.Original
         end)
     end
@@ -716,7 +423,6 @@ end
 local function clearHitboxes()
 
     for part in pairs(hitboxes) do
-
         restoreHitbox(part)
     end
 end
@@ -724,37 +430,33 @@ end
 local function stopHitbox()
 
     cfg.Hitbox = false
-
     clearHitboxes()
 
     if hitboxToggle then
 
         pcall(function()
-
             hitboxToggle:Set(false)
         end)
     end
 end
 
--- PERFORMANCE HITBOX ENGINE
+--==================================
+-- PERFORMANCE HITBOX
+--==================================
 
 local function updateHitbox()
 
     local myRoot = root(me)
 
     if not cfg.Hitbox
-
         or not alive(me)
-
         or not myRoot then
 
         clearHitboxes()
-
         return
     end
 
     local targets = {}
-
     local active = {}
 
     for _,p in ipairs(P:GetPlayers()) do
@@ -762,23 +464,18 @@ local function updateHitbox()
         if enemy(p) then
 
             local r = root(p)
-
             local part = body(p,cfg.Part)
 
             if r and part
-
                 and part:IsA("BasePart") then
 
-                local distance = (
-                    r.Position-myRoot.Position
-                ).Magnitude
+                local distance =
+                    (r.Position-myRoot.Position).Magnitude
 
                 if distance <= cfg.HitboxRange then
 
                     table.insert(targets,{
-
                         Part = part,
-
                         Distance = distance
                     })
                 end
@@ -792,21 +489,16 @@ local function updateHitbox()
     end)
 
     local limit = math.min(
-
-        #targets,
-
-        cfg.MaxTargets
+        #targets,cfg.MaxTargets
     )
 
     for i = 1,limit do
-
         active[targets[i].Part] = true
     end
 
     for part in pairs(hitboxes) do
 
         if not active[part] then
-
             restoreHitbox(part)
         end
     end
@@ -814,35 +506,26 @@ local function updateHitbox()
     for i = 1,limit do
 
         local part = targets[i].Part
-
         local data = hitboxes[part]
 
         if not data then
 
             data = {
-
                 Original = part.Size,
-
                 Applied = part.Size*cfg.Size
             }
 
             hitboxes[part] = data
 
+            -- Apply only once
+
             part.Size = data.Applied
 
         elseif not sameSize(
-
             part.Size,data.Applied
-
         ) then
 
             stopHitbox()
-
-            notify(
-                "SCRIPT HUB",
-                "Hitbox stopped: size changed"
-            )
-
             return
         end
 
@@ -851,17 +534,10 @@ local function updateHitbox()
             if not data.Box then
 
                 data.Box = new(
-
-                    "SelectionBox",
-
-                    container,{
-
+                    "SelectionBox",container,{
                         Adornee = part,
-
                         LineThickness = 0.01,
-
                         Color3 = cfg.Color,
-
                         SurfaceColor3 = cfg.Color
                     }
                 )
@@ -872,24 +548,23 @@ local function updateHitbox()
             data.Box.SurfaceColor3 = cfg.Color
 
             data.Box.SurfaceTransparency =
-
                 cfg.Transparency/100
 
         elseif data.Box then
 
             data.Box:Destroy()
-
             data.Box = nil
         end
     end
 end
 
+--==================================
 -- VISIBLE AIM LOCK
+--==================================
 
 local params = RaycastParams.new()
 
 params.FilterType =
-
     Enum.RaycastFilterType.Exclude
 
 params.IgnoreWater = true
@@ -897,69 +572,52 @@ params.IgnoreWater = true
 local function visible(p,camera)
 
     if not enemy(p) then
-
         return false
     end
 
     local part = body(p,cfg.AimPart)
 
     if not part
-
         or part.Transparency >= 1 then
 
         return false
     end
 
     local screen,onScreen =
-
         camera:WorldToViewportPoint(
             part.Position
         )
 
     if not onScreen or screen.Z <= 0 then
-
         return false
     end
 
     local distance = (
-
         Vector2.new(screen.X,screen.Y)
-
         -camera.ViewportSize/2
-
     ).Magnitude
 
     if distance > cfg.AimRadius then
-
         return false
     end
 
     local origin = camera.CFrame.Position
-
     local direction = part.Position-origin
 
     if direction.Magnitude > cfg.AimDistance
-
         or direction.Magnitude < 0.01 then
 
         return false
     end
 
     params.FilterDescendantsInstances =
-
         me.Character and {me.Character} or {}
 
     local result = workspace:Raycast(
-
-        origin,
-
-        direction,
-
-        params
+        origin,direction,params
     )
 
     if not result
-
         or not result.Instance:IsDescendantOf(
             p.Character
         ) then
@@ -975,15 +633,10 @@ local lastSearch = 0
 local function updateAim(dt)
 
     if not cfg.AimLock
-
         or not running
-
-        or not alive(me)
-
-        or UIS:GetFocusedTextBox() then
+        or not alive(me) then
 
         lockedTarget = nil
-
         return
     end
 
@@ -996,13 +649,10 @@ local function updateAim(dt)
     if lockedTarget then
 
         valid,_,part =
-
             visible(lockedTarget,camera)
 
         if not valid then
-
             lockedTarget = nil
-
             part = nil
         end
     end
@@ -1010,11 +660,9 @@ local function updateAim(dt)
     if not lockedTarget then
 
         local interval =
-
             cfg.Performance and 0.2 or 0.08
 
         if os.clock()-lastSearch < interval then
-
             return
         end
 
@@ -1025,15 +673,12 @@ local function updateAim(dt)
         for _,p in ipairs(P:GetPlayers()) do
 
             local ok,d,targetPart =
-
                 visible(p,camera)
 
             if ok and d < bestDistance then
 
                 bestDistance = d
-
                 lockedTarget = p
-
                 part = targetPart
             end
         end
@@ -1042,24 +687,20 @@ local function updateAim(dt)
     if lockedTarget and part then
 
         local target = CFrame.lookAt(
-
             camera.CFrame.Position,
-
             part.Position
         )
 
         camera.CFrame = camera.CFrame:Lerp(
-
             target,
-
-            1-math.exp(
-                -cfg.AimSmoothness*dt
-            )
+            1-math.exp(-cfg.AimSmoothness*dt)
         )
     end
 end
 
+--==================================
 -- ESP CLEANUP
+--==================================
 
 local function removeESP(p)
 
@@ -1068,12 +709,10 @@ local function removeESP(p)
     if not data then return end
 
     pcall(function()
-
         data.Highlight:Destroy()
     end)
 
     pcall(function()
-
         data.Billboard:Destroy()
     end)
 
@@ -1083,12 +722,13 @@ end
 local function clearESP()
 
     for p in pairs(markers) do
-
         removeESP(p)
     end
 end
 
+--==================================
 -- COMPACT ESP
+--==================================
 
 local function createESP(p)
 
@@ -1101,11 +741,8 @@ local function createESP(p)
     if oldMarker then
 
         if oldMarker.Character == p.Character
-
             and oldMarker.Billboard.Parent
-
             and oldMarker.Highlight.Parent
-
             and oldMarker.Billboard.Adornee == head then
 
             return oldMarker
@@ -1115,128 +752,80 @@ local function createESP(p)
     end
 
     local highlight = new(
-
         "Highlight",container,{
-
             Adornee = p.Character,
-
             FillTransparency = 1,
-
             OutlineTransparency = 0.15,
-
             OutlineColor = cfg.Color,
 
             DepthMode =
-
                 Enum.HighlightDepthMode.AlwaysOnTop
         }
     )
 
     local bb = new(
-
         "BillboardGui",container,{
-
             Adornee = head,
-
             Size = UDim2.fromOffset(85,30),
-
             StudsOffset = Vector3.new(0,2.1,0),
-
             AlwaysOnTop = true,
-
             LightInfluence = 0,
-
             MaxDistance = cfg.MaxDistance
         }
     )
 
     local card = new("Frame",bb,{
-
         Size = UDim2.fromScale(1,1),
-
         BackgroundColor3 = C.Dark,
-
         BackgroundTransparency = 0.4,
-
         BorderSizePixel = 0
     })
 
     new("UICorner",card,{
-
         CornerRadius = UDim.new(0,5)
     })
 
     local name = new("TextLabel",card,{
-
         Size = UDim2.new(1,-4,0,12),
-
         Position = UDim2.fromOffset(2,0),
-
         BackgroundTransparency = 1,
-
         TextColor3 = C.White,
-
         Font = Enum.Font.GothamBold,
-
         TextSize = 9,
-
         TextTruncate = Enum.TextTruncate.AtEnd
     })
 
     local distance = new("TextLabel",card,{
-
         Size = UDim2.new(1,-4,0,14),
-
         Position = UDim2.fromOffset(2,12),
-
         BackgroundTransparency = 1,
-
         TextColor3 = C.White,
-
         Font = Enum.Font.GothamBold,
-
         TextSize = 11
     })
 
     local track = new("Frame",card,{
-
         Size = UDim2.new(1,-10,0,2),
-
         Position = UDim2.new(0,5,1,-3),
-
-        BackgroundColor3 =
-            Color3.fromRGB(55,60,72),
-
+        BackgroundColor3 = Color3.fromRGB(55,60,72),
         BorderSizePixel = 0,
-
         ClipsDescendants = true
     })
 
     local bar = new("Frame",track,{
-
         Size = UDim2.fromScale(1,1),
-
         BackgroundColor3 = C.Green,
-
         BorderSizePixel = 0
     })
 
     local data = {
-
         Character = p.Character,
-
         Highlight = highlight,
-
         Billboard = bb,
-
         Name = name,
-
         Distance = distance,
-
         Track = track,
-
         Bar = bar,
-
         LastUpdate = -math.huge
     }
 
@@ -1245,7 +834,9 @@ local function createESP(p)
     return data
 end
 
+--==================================
 -- ESP UPDATE
+--==================================
 
 local function updateESP()
 
@@ -1254,12 +845,10 @@ local function updateESP()
     if not cfg.ESP or not myRoot then
 
         clearESP()
-
         return
     end
 
     local active = {}
-
     local now = os.clock()
 
     for _,p in ipairs(P:GetPlayers()) do
@@ -1267,18 +856,13 @@ local function updateESP()
         if p ~= me and alive(p) then
 
             local friend = friendStatus(p)
-
             local r = root(p)
 
             if r and friend ~= nil
-
                 and (not friend or cfg.FriendESP) then
 
-                local d = (
-
-                    r.Position-myRoot.Position
-
-                ).Magnitude
+                local d =
+                    (r.Position-myRoot.Position).Magnitude
 
                 if d <= cfg.MaxDistance then
 
@@ -1289,11 +873,8 @@ local function updateESP()
                         active[p] = true
 
                         local interval =
-
                             cfg.Performance
-
                             and (d > 300 and 1 or 0.3)
-
                             or 0.15
 
                         if now-data.LastUpdate >= interval then
@@ -1301,69 +882,50 @@ local function updateESP()
                             data.LastUpdate = now
 
                             local color =
-
                                 friend and C.Blue
-
                                 or cfg.Color
 
-                            data.Highlight.OutlineColor = color
+                            data.Highlight.OutlineColor =
+                                color
 
-                            data.Name.TextColor3 = color
+                            data.Name.TextColor3 =
+                                color
 
                             data.Name.Text =
-
                                 friend
-
                                 and "★ "..p.DisplayName
-
                                 or p.DisplayName
 
                             data.Distance.Text =
-
                                 math.floor(d).." studs"
 
                             data.Distance.Visible =
-
                                 cfg.Distance
 
                             data.Track.Visible =
-
                                 cfg.Health
 
                             data.Billboard.Size =
-
                                 UDim2.fromOffset(
-
                                     cfg.ESPSize,
-
                                     cfg.Distance and 30 or 17
                                 )
 
                             data.Billboard.MaxDistance =
-
                                 cfg.MaxDistance
 
                             local h = hum(p)
 
-                            if h then
+                            local hp = math.clamp(
+                                h.Health/math.max(h.MaxHealth,1),
+                                0,1
+                            )
 
-                                local hp = math.clamp(
+                            data.Bar.Size =
+                                UDim2.fromScale(hp,1)
 
-                                    h.Health/math.max(
-                                        h.MaxHealth,1
-                                    ),
-
-                                    0,1
-                                )
-
-                                data.Bar.Size =
-
-                                    UDim2.fromScale(hp,1)
-
-                                data.Bar.BackgroundColor3 =
-
-                                    C.Red:Lerp(C.Green,hp)
-                            end
+                            data.Bar.BackgroundColor3 =
+                                C.Red:Lerp(C.Green,hp)
                         end
                     end
                 end
@@ -1374,18 +936,18 @@ local function updateESP()
     for p in pairs(markers) do
 
         if not active[p] then
-
             removeESP(p)
         end
     end
 end
 
+--==================================
 -- INSTANT TOUCH
+--==================================
 
 local function applyPrompt(prompt)
 
     if not prompt.Parent
-
         or not prompt.Enabled then
 
         return
@@ -1394,12 +956,10 @@ local function applyPrompt(prompt)
     if durations[prompt] == nil then
 
         durations[prompt] =
-
             prompt.HoldDuration
     end
 
     if prompt.HoldDuration > 0 then
-
         prompt.HoldDuration = 0
     end
 end
@@ -1414,7 +974,8 @@ local function restorePrompt(prompt)
 
             if prompt.HoldDuration == 0 then
 
-                prompt.HoldDuration = duration
+                prompt.HoldDuration =
+                    duration
             end
         end)
     end
@@ -1425,7 +986,6 @@ end
 local function restorePrompts()
 
     for prompt in pairs(durations) do
-
         restorePrompt(prompt)
     end
 end
@@ -1435,7 +995,6 @@ connect(PPS.PromptShown,function(prompt)
     prompts[prompt] = true
 
     if cfg.InstantTouch then
-
         pcall(applyPrompt,prompt)
     end
 end)
@@ -1443,280 +1002,228 @@ end)
 connect(PPS.PromptHidden,function(prompt)
 
     prompts[prompt] = nil
-
     restorePrompt(prompt)
 end)
 
--- COMBAT MENU
+--==================================
+-- MENU HELPERS
+--==================================
 
-local AimSection = Combat:Section({
-    Title = "Aim Lock"
-})
+local function toggle(
+    tab,name,key,flag,callback
+)
+
+    return tab:CreateToggle({
+        Name = name,
+        CurrentValue = cfg[key],
+        Flag = flag,
+
+        Callback = function(value)
+
+            cfg[key] = value
+
+            if callback then
+                callback(value)
+            end
+        end
+    })
+end
+
+local function slider(
+    tab,name,key,flag,min,max,
+    step,suffix,callback
+)
+
+    return tab:CreateSlider({
+        Name = name,
+        CurrentValue = cfg[key],
+        Range = {min,max},
+        Increment = step,
+        Suffix = suffix,
+        Flag = flag,
+
+        Callback = function(value)
+
+            cfg[key] = value
+
+            if callback then
+                callback(value)
+            end
+        end
+    })
+end
+
+local function dropdown(
+    tab,name,key,flag,callback
+)
+
+    return tab:CreateDropdown({
+        Name = name,
+        Options = {"Head","Torso"},
+        CurrentOption = {cfg[key]},
+        MultipleOptions = false,
+        Flag = flag,
+
+        Callback = function(option)
+
+            cfg[key] =
+                type(option) == "table"
+                and option[1] or option
+
+            if callback then
+                callback()
+            end
+        end
+    })
+end
+
+--==================================
+-- COMBAT
+--==================================
+
+Combat:CreateSection("Aim Lock")
 
 toggle(
-
-    AimSection,
-
-    "Aimbot Lock",
-
-    "AimLock",
+    Combat,"Aimbot Lock",
+    "AimLock","SH_AimLock",
 
     function()
-
         lockedTarget = nil
     end
 )
 
 slider(
-
-    AimSection,
-
-    "Aim Smoothness",
-
-    "AimSmoothness",
-
-    2,25,1
+    Combat,"Aim Smoothness",
+    "AimSmoothness","SH_AimSmoothness",
+    2,25,1,""
 )
 
 slider(
-
-    AimSection,
-
-    "Aim FOV",
-
-    "AimRadius",
-
-    40,300,10
+    Combat,"Aim FOV",
+    "AimRadius","SH_AimRadius",
+    40,300,10,"px"
 )
 
 slider(
-
-    AimSection,
-
-    "Aim Maximum Distance",
-
-    "AimDistance",
-
-    50,800,25
+    Combat,"Aim Maximum Distance",
+    "AimDistance","SH_AimDistance",
+    50,800,25,"studs"
 )
 
 dropdown(
-
-    AimSection,
-
-    "Aim Body Part",
-
-    "AimPart",
-
-    {"Head","Torso"},
+    Combat,"Aim Body Part",
+    "AimPart","SH_AimPart",
 
     function()
-
         lockedTarget = nil
     end
 )
 
-info(
-
-    AimSection,
-
-    "VISIBLE CHECK: ON",
-
-    "Friends excluded | Visible targets only"
-)
-
-local aimStatus = info(
-
-    AimSection,
-
-    "Aim Status",
-
-    "OFF"
-)
-
--- HITBOX MENU
-
-local HitboxSection = Combat:Section({
-
-    Title = "Hitbox Expander"
+Combat:CreateParagraph({
+    Title = "VISIBLE CHECK: ON",
+    Content = "Friends excluded | Visible targets only"
 })
 
+Combat:CreateSection("Hitbox Expander")
+
 hitboxToggle = toggle(
-
-    HitboxSection,
-
-    "Hitbox Expander",
-
-    "Hitbox",
+    Combat,"Hitbox Expander",
+    "Hitbox","SH_Hitbox",
 
     function(value)
 
         if not value then
-
             clearHitboxes()
         end
     end
 )
 
 slider(
-
-    HitboxSection,
-
-    "Hitbox Size",
-
-    "Size",
-
-    1.1,2,0.1,
-
+    Combat,"Hitbox Size",
+    "Size","SH_Size",
+    1.1,2,0.1,"x",
     clearHitboxes
 )
 
 dropdown(
-
-    HitboxSection,
-
-    "Hitbox Body Part",
-
-    "Part",
-
-    {"Head","Torso"},
-
+    Combat,"Hitbox Body Part",
+    "Part","SH_Part",
     clearHitboxes
 )
 
 slider(
-
-    HitboxSection,
-
-    "Box Transparency",
-
-    "Transparency",
-
-    50,100,5
+    Combat,"Box Transparency",
+    "Transparency","SH_Transparency",
+    50,100,5,"%"
 )
 
-local hitboxStatus = info(
+--==================================
+-- VISUALS
+--==================================
 
-    HitboxSection,
-
-    "Hitbox Status",
-
-    "OFF"
-)
-
--- VISUALS MENU
-
-local ESPSection = Visuals:Section({
-
-    Title = "Compact ESP"
-})
+Visuals:CreateSection("Compact ESP")
 
 toggle(
-
-    ESPSection,
-
-    "Player ESP",
-
-    "ESP",
+    Visuals,"Player ESP",
+    "ESP","SH_ESP",
 
     function(value)
 
         if not value then
-
             clearESP()
         end
     end
 )
 
 toggle(
-
-    ESPSection,
-
-    "Friend ESP - Blue",
-
-    "FriendESP"
+    Visuals,"Friend ESP - Blue",
+    "FriendESP","SH_FriendESP"
 )
 
 toggle(
-
-    ESPSection,
-
-    "Show Distance",
-
-    "Distance"
+    Visuals,"Show Distance",
+    "Distance","SH_Distance"
 )
 
 toggle(
-
-    ESPSection,
-
-    "Health Bar",
-
-    "Health"
+    Visuals,"Health Bar",
+    "Health","SH_Health"
 )
 
 slider(
-
-    ESPSection,
-
-    "ESP Label Size",
-
-    "ESPSize",
-
-    60,130,5
+    Visuals,"ESP Label Size",
+    "ESPSize","SH_LabelSize",
+    60,130,5,"px"
 )
 
 slider(
-
-    ESPSection,
-
-    "ESP Maximum Distance",
-
-    "MaxDistance",
-
-    100,2000,100
+    Visuals,"ESP Maximum Distance",
+    "MaxDistance","SH_MaxDistance",
+    100,2000,100,"studs"
 )
 
-ESPSection:Colorpicker({
-
-    Title = "Other Players Color",
-
-    Default = cfg.Color,
+Visuals:CreateColorPicker({
+    Name = "Other Players Color",
+    Color = C.Purple,
+    Flag = "SH_Color",
 
     Callback = function(value)
-
-        if typeof(value) == "Color3" then
-
-            cfg.Color = value
-
-            queueSave()
-        end
+        cfg.Color = value
     end
 })
 
-local espStatus = info(
+--==================================
+-- PLAYER
+-- INSTANT TOUCH ONLY
+--==================================
 
-    ESPSection,
-
-    "ESP Status",
-
-    "OFF"
-)
-
--- PLAYER MENU
-
-local InteractionSection = PlayerTab:Section({
-
-    Title = "Interactions"
-})
+PlayerTab:CreateSection("Interactions")
 
 toggle(
-
-    InteractionSection,
-
+    PlayerTab,
     "Instant Touch",
-
     "InstantTouch",
+    "SH_InstantTouch",
 
     function(value)
 
@@ -1734,60 +1241,39 @@ toggle(
     end
 )
 
-info(
-
-    InteractionSection,
-
-    "Instant Touch",
-
-    "Removes local proximity interaction hold time."
-)
-
--- PERFORMANCE MENU
-
-local FPSSection = Performance:Section({
-
-    Title = "FPS Optimization"
+PlayerTab:CreateParagraph({
+    Title = "Instant Touch",
+    Content = "Removes local proximity interaction hold time."
 })
 
+--==================================
+-- PERFORMANCE
+--==================================
+
+Performance:CreateSection("FPS Optimization")
+
 toggle(
-
-    FPSSection,
-
+    Performance,
     "Performance Mode",
-
-    "Performance"
+    "Performance",
+    "SH_Performance"
 )
 
 slider(
-
-    FPSSection,
-
-    "Hitbox Range",
-
-    "HitboxRange",
-
-    25,250,25
+    Performance,"Hitbox Range",
+    "HitboxRange","SH_HitboxRange",
+    25,250,25,"studs"
 )
 
 slider(
-
-    FPSSection,
-
-    "Maximum Targets",
-
-    "MaxTargets",
-
-    1,10,1
+    Performance,"Maximum Targets",
+    "MaxTargets","SH_MaxTargets",
+    1,10,1,"players"
 )
 
 toggle(
-
-    FPSSection,
-
-    "Show Hitbox",
-
-    "ShowHitbox",
+    Performance,"Show Hitbox",
+    "ShowHitbox","SH_ShowHitbox",
 
     function(value)
 
@@ -1798,7 +1284,6 @@ toggle(
                 if data.Box then
 
                     data.Box:Destroy()
-
                     data.Box = nil
                 end
             end
@@ -1806,370 +1291,62 @@ toggle(
     end
 )
 
-local fpsStatus = info(
-
-    FPSSection,
-
-    "PERFORMANCE MONITOR",
-
-    "FPS: -- | Hitboxes: 0"
-)
-
--- CUSTOM BACKGROUNDS
-
-local bgInput = cfg.Background
-
-Background:Input({
-
-    Title = "Background Image ID",
-
-    Placeholder = "Roblox asset ID",
-
-    Value = bgInput,
-
-    Callback = function(value)
-
-        bgInput = tostring(value or "")
-    end
+local fpsStatus = Performance:CreateParagraph({
+    Title = "PERFORMANCE MONITOR",
+    Content = "FPS: -- | Hitboxes: 0"
 })
 
-local function applyBackground()
-
-    local id = bgInput:match("^%d+$")
-
-        or bgInput:match(
-            "^rbxassetid://(%d+)$"
-        )
-
-    if not id then
-
-        notify(
-            "SCRIPT HUB",
-            "Invalid image ID"
-        )
-
-        return
-    end
-
-    local asset = "rbxassetid://"..id
-
-    local ok,err = pcall(function()
-
-        Window:SetBackgroundImage(asset)
-    end)
-
-    if ok then
-
-        cfg.Background = asset
-
-        pcall(function()
-
-            Window:SetBackgroundImageTransparency(
-                cfg.BackgroundTransparency
-            )
-        end)
-
-        queueSave()
-
-        notify(
-            "SCRIPT HUB",
-            "Background applied"
-        )
-
-    else
-
-        notify(
-            "Background",
-            tostring(err)
-        )
-    end
-end
-
-Background:Button({
-
-    Title = "Apply Background",
-
-    Icon = "image",
-
-    Callback = applyBackground
-})
-
-slider(
-
-    Background,
-
-    "Background Transparency",
-
-    "BackgroundTransparency",
-
-    0,1,0.05,
-
-    function(value)
-
-        pcall(function()
-
-            Window:SetBackgroundImageTransparency(
-                value
-            )
-        end)
-    end
-)
-
-if bgInput ~= "" then
-
-    pcall(applyBackground)
-end
-
+--==================================
 -- SETTINGS
+--==================================
 
-info(
-
-    Settings,
-
-    "FRIEND PROTECTION: ON",
-
-    "Blue friends | Hitbox and Aim Lock protection."
-)
-
-info(
-
-    Settings,
-
-    "RESPAWN SUPPORT",
-
-    "Options preserved after respawn."
-)
-
-info(
-
-    Settings,
-
-    "AUTO SAVE",
-
-    canSave and "Available"
-
-        or "Storage unavailable"
-)
-
-toggle(
-
-    Settings,
-
-    "Auto Save",
-
-    "AutoSave",
-
-    function()
-
-        save(true)
-    end
-)
-
-local themes = {}
-
-pcall(function()
-
-    for name in pairs(WindUI:GetThemes()) do
-
-        table.insert(themes,name)
-    end
-
-    table.sort(themes)
-end)
-
-if #themes > 0 then
-
-    Settings:Dropdown({
-
-        Title = "Interface Theme",
-
-        Values = themes,
-
-        Value = theme,
-
-        Callback = function(value)
-
-            if type(value) == "table" then
-
-                value = value[1]
-            end
-
-            if table.find(themes,value) then
-
-                cfg.Theme = value
-
-                pcall(function()
-
-                    WindUI:SetTheme(value)
-                end)
-
-                queueSave()
-            end
-        end
-    })
-end
-
-Settings:Button({
-
-    Title = "Save Settings",
-
-    Icon = "save",
-
-    Callback = function()
-
-        local ok = save(true)
-
-        notify(
-
-            "SCRIPT HUB",
-
-            ok and "Settings saved"
-
-                or "Storage unavailable"
-        )
-    end
+Settings:CreateParagraph({
+    Title = "FRIEND PROTECTION: ON",
+    Content = "Blue friends | Hitbox and Aim Lock protection."
 })
 
-Settings:Button({
+Settings:CreateParagraph({
+    Title = "AUTO SAVE",
 
-    Title = "Refresh ESP",
+    Content = canSave
+        and "Enabled"
+        or "Storage unavailable"
+})
 
-    Icon = "refresh-cw",
+Settings:CreateParagraph({
+    Title = "RESPAWN SUPPORT",
+    Content = "Options preserved after respawn."
+})
+
+Settings:CreateButton({
+    Name = "Refresh ESP",
 
     Callback = function()
 
         clearESP()
-
         pcall(updateESP)
-
-        notify(
-            "SCRIPT HUB",
-            "ESP refreshed"
-        )
     end
 })
 
-Settings:Button({
-
-    Title = "Reset Hitboxes",
+Settings:CreateButton({
+    Name = "Reset Hitboxes",
 
     Callback = function()
 
         stopHitbox()
-
-        notify(
-            "SCRIPT HUB",
-            "Hitboxes restored"
-        )
     end
 })
 
-Settings:Button({
-
-    Title = "Stop All Functions",
-
-    Callback = function()
-
-        for _,key in ipairs({
-
-            "Hitbox",
-
-            "AimLock",
-
-            "ESP",
-
-            "InstantTouch"
-
-        }) do
-
-            cfg[key] = false
-
-            if controls[key] then
-
-                pcall(function()
-
-                    controls[key]:Set(false)
-                end)
-            end
-        end
-
-        lockedTarget = nil
-
-        clearHitboxes()
-
-        clearESP()
-
-        restorePrompts()
-
-        queueSave()
-
-        notify(
-            "SCRIPT HUB",
-            "All functions disabled"
-        )
-    end
-})
-
-info(
-
-    Settings,
-
-    "ADVERTENCIA",
-
-    "No somos responsables si te banean. "..
-
-    "Usa este script bajo tu propia responsabilidad."
-)
-
--- UPDATE LOG
-
-info(
-
-    Update,
-
-    "STREET LIFE V2.9",
-
-    "+ WindUI Library\n"..
-
-    "+ Performance Edition\n"..
-
-    "+ Aimbot Lock\n"..
-
-    "+ Visible Check\n"..
-
-    "+ Friend Protection\n"..
-
-    "+ Hitbox Expander\n"..
-
-    "+ Compact ESP\n"..
-
-    "+ Health Bars\n"..
-
-    "+ Instant Touch\n"..
-
-    "+ FPS Monitor\n"..
-
-    "+ Custom Backgrounds\n"..
-
-    "+ Interface Themes\n"..
-
-    "+ Auto Save\n"..
-
-    "+ Respawn Support\n"..
-
-    "- No Stamina Module"
-)
-
+--==================================
 -- RESPAWN SUPPORT
+--==================================
 
 connect(me.CharacterRemoving,function()
 
     lockedTarget = nil
 
     clearHitboxes()
-
     clearESP()
-
     restorePrompts()
 
     table.clear(prompts)
@@ -2178,7 +1355,6 @@ end)
 connect(me.CharacterAdded,function()
 
     lockedTarget = nil
-
     lastSearch = 0
 end)
 
@@ -2189,7 +1365,6 @@ connect(P.PlayerRemoving,function(p)
     removeESP(p)
 
     if lockedTarget == p then
-
         lockedTarget = nil
     end
 
@@ -2197,9 +1372,7 @@ connect(P.PlayerRemoving,function(p)
 
         for part in pairs(hitboxes) do
 
-            if part:IsDescendantOf(
-                p.Character
-            ) then
+            if part:IsDescendantOf(p.Character) then
 
                 restoreHitbox(part)
             end
@@ -2207,31 +1380,23 @@ connect(P.PlayerRemoving,function(p)
     end
 end)
 
+--==================================
 -- CLEANUP
+--==================================
 
-local aimBinding = "SH_AIM_V29"
+local aimBinding = "SH_AIM_V28"
 
-local function cleanup(destroyWindow)
+local function cleanup()
 
     if not running then return end
 
     running = false
-
     lockedTarget = nil
 
-    save(false)
-
-    pcall(function()
-
-        RS:UnbindFromRenderStep(
-            aimBinding
-        )
-    end)
+    RS:UnbindFromRenderStep(aimBinding)
 
     clearHitboxes()
-
     clearESP()
-
     restorePrompts()
 
     for _,c in ipairs(connections) do
@@ -2241,168 +1406,89 @@ local function cleanup(destroyWindow)
 
     container:Destroy()
 
-    if destroyWindow ~= false then
-
-        pcall(function()
-
-            Window:Destroy()
-        end)
-    end
-
-    env.SHStreetCleanup = nil
+    pcall(function()
+        Rayfield:Destroy()
+    end)
 end
 
 env.SHStreetCleanup = cleanup
 
-Settings:Button({
-
-    Title = "Unload Script Hub",
-
-    Icon = "power",
-
-    Callback = function()
-
-        cleanup()
-    end
+Settings:CreateButton({
+    Name = "Unload Script Hub",
+    Callback = cleanup
 })
 
--- AIM LOOP
+--==================================
+-- LOAD SAVED SETTINGS
+--==================================
 
-RS:UnbindFromRenderStep(
-    aimBinding
-)
+if canSave then
+
+    pcall(function()
+
+        Rayfield:LoadConfiguration()
+    end)
+end
+
+--==================================
+-- AIM LOOP
+--==================================
+
+RS:UnbindFromRenderStep(aimBinding)
 
 RS:BindToRenderStep(
-
     aimBinding,
-
     Enum.RenderPriority.Camera.Value+1,
 
     function(dt)
 
-        if running then
-
-            pcall(updateAim,dt)
-        end
+        pcall(updateAim,dt)
     end
 )
 
+--==================================
 -- FPS MONITOR
+--==================================
 
 local frames = 0
 local elapsed = 0
 
 connect(RS.RenderStepped,function(dt)
 
-    if not running then return end
-
     frames += 1
-
     elapsed += dt
 
     if elapsed >= 1 then
 
         local fps = math.floor(
-
             frames/elapsed+0.5
         )
 
-        local hitboxCount = 0
-
-        local espCount = 0
-
-        local friendCount = 0
+        local count = 0
 
         for _ in pairs(hitboxes) do
-
-            hitboxCount += 1
+            count += 1
         end
 
-        for _ in pairs(markers) do
+        pcall(function()
 
-            espCount += 1
-        end
+            fpsStatus:Set({
+                Title = "PERFORMANCE MONITOR",
 
-        for _,data in pairs(friends) do
-
-            if data.Friend == true then
-
-                friendCount += 1
-            end
-        end
-
-        setInfo(
-
-            fpsStatus,
-
-            "FPS: "..fps..
-
-            "\nHitboxes: "..hitboxCount..
-
-            "\nESP: "..espCount..
-
-            "\nFriends: "..friendCount..
-
-            "\nPerformance: "..
-
-            (cfg.Performance and "ON" or "OFF")
-        )
-
-        setInfo(
-
-            homeFPS,
-
-            "FPS: "..fps.."\nONLINE"
-        )
-
-        setInfo(
-
-            aimStatus,
-
-            cfg.AimLock
-
-                and (
-
-                    lockedTarget
-
-                    and "Locked: "..lockedTarget.DisplayName
-
-                    or "Searching..."
-
-                )
-
-                or "OFF"
-        )
-
-        setInfo(
-
-            hitboxStatus,
-
-            cfg.Hitbox
-
-                and "Active hitboxes: "..hitboxCount
-
-                or "OFF"
-        )
-
-        setInfo(
-
-            espStatus,
-
-            cfg.ESP
-
-                and "Players detected: "..espCount
-
-                or "OFF"
-        )
+                Content =
+                    "FPS: "..fps
+                    .." | Hitboxes: "..count
+            })
+        end)
 
         frames = 0
-
         elapsed = 0
     end
 end)
 
+--==================================
 -- HITBOX LOOP
+--==================================
 
 task.spawn(function()
 
@@ -2413,92 +1499,194 @@ task.spawn(function()
         if not ok then
 
             warn("[SH Hitbox]",err)
-
             stopHitbox()
         end
 
         task.wait(
-
             cfg.Performance and 0.8 or 0.4
         )
     end
 end)
 
+--==================================
 -- ESP LOOP
+--==================================
 
 task.spawn(function()
 
     while running do
 
-        local ok,err = pcall(updateESP)
-
-        if not ok then
-
-            warn("[SH ESP]",err)
-        end
+        pcall(updateESP)
 
         task.wait(
-
             cfg.Performance and 0.3 or 0.15
         )
     end
 end)
 
--- WINDOW EVENTS
-
-pcall(function()
-
-    Window:OnClose(function()
-
-        menuOpen = false
-    end)
-end)
-
-pcall(function()
-
-    Window:OnOpen(function()
-
-        menuOpen = true
-    end)
-end)
-
-pcall(function()
-
-    Window:OnDestroy(function()
-
-        cleanup(false)
-    end)
-end)
-
--- OPEN DIRECTLY
-
-pcall(function()
-
-    Window:Open()
-
-    Home:Select()
-end)
-
+--==================================
 -- READY
+--==================================
 
-notify(
+Rayfield:Notify({
+    Title = "SCRIPT HUB V3.0",
+    Content = "Performance | Instant Touch | Hub Admin",
+    Duration = 5
+})
 
-    "SCRIPT HUB V2.9",
+print("[SH] ADMIN EDITION V3.0 LOADED")
 
-    "¡Bienvenido, socio!",
+-- SCRIPT HUB | limited hub administration
+-- The public feed is data only: never execute code from it.
+-- GitHub repository write access is the actual publishing authority.
+local function setupHubAdmin()
+    local HS = game:GetService("HttpService")
+    local ADMIN = "cesarjoan58"
+    local isAdmin = me.Name:lower() == ADMIN
+    local feed = "https://raw.githubusercontent.com/licestherdiaz2525-commits/Street-life/refs/heads/main/HubCommands.json"
+    local allowDisconnect = false
+    local seen = env.SHStreetAdminSeen
+    if type(seen) ~= "table" then
+        seen = {}
+        env.SHStreetAdminSeen = seen
+    end
 
-    3
-)
+    local function notice(title, message)
+        -- Independent notice remains visible even when the hub closes.
+        local previous = pg:FindFirstChild("SH_AdminNotice")
+        if previous then previous:Destroy() end
+        local g = Instance.new("ScreenGui")
+        g.Name = "SH_AdminNotice"
+        g.ResetOnSpawn = false
+        g.DisplayOrder = 1000
+        local frame = Instance.new("Frame")
+        frame.AnchorPoint = Vector2.new(.5,0)
+        frame.Position = UDim2.fromScale(.5,.12)
+        frame.Size = UDim2.new(.85,0,0,145)
+        frame.BackgroundColor3 = Color3.fromRGB(20,23,34)
+        frame.BorderSizePixel = 0
+        frame.Parent = g
+        local limit = Instance.new("UISizeConstraint",frame)
+        limit.MaxSize = Vector2.new(460,145)
+        local corner = Instance.new("UICorner",frame)
+        corner.CornerRadius = UDim.new(0,12)
+        local label = Instance.new("TextLabel",frame)
+        label.BackgroundTransparency = 1
+        label.Position = UDim2.fromOffset(12,8)
+        label.Size = UDim2.new(1,-24,0,24)
+        label.Font = Enum.Font.GothamBold
+        label.TextSize = 16
+        label.TextColor3 = Color3.fromRGB(220,180,255)
+        label.Text = title
+        local body = Instance.new("TextLabel",frame)
+        body.BackgroundTransparency = 1
+        body.Position = UDim2.fromOffset(12,36)
+        body.Size = UDim2.new(1,-24,0,64)
+        body.TextWrapped = true
+        body.Font = Enum.Font.Gotham
+        body.TextSize = 14
+        body.TextColor3 = Color3.fromRGB(245,245,255)
+        body.Text = message
+        local dismiss = Instance.new("TextButton",frame)
+        dismiss.AnchorPoint = Vector2.new(.5,1)
+        dismiss.Position = UDim2.new(.5,0,1,-10)
+        dismiss.Size = UDim2.fromOffset(125,30)
+        dismiss.BackgroundColor3 = Color3.fromRGB(65,52,95)
+        dismiss.TextColor3 = Color3.new(1,1,1)
+        dismiss.TextSize = 14
+        dismiss.Text = "OK"
+        Instance.new("UICorner",dismiss)
+        dismiss.Activated:Connect(function() g:Destroy() end)
+        g.Parent = pg
+        task.delay(45,function() if g.Parent then g:Destroy() end end)
+    end
 
-notify(
+    local status = windWindow:Tab({Title="Hub Info",Icon="info"})
+    status:Paragraph({Title="Hub moderation",Desc="This hub reads public admin notices and may close itself. It does not send your data to the repository. Leaving the Roblox game by admin request is optional and OFF by default."})
+    status:Toggle({Title="Allow requested game disconnect",Desc="Optional: allow an admin disconnect request to close your local Roblox session.",Value=false,Callback=function(v) allowDisconnect = v == true end})
+    local feedStatus = status:Paragraph({Title="Admin feed",Desc="Waiting for public command file"})
+    local function setStatus(s)
+        pcall(function() feedStatus:SetDesc(s) end)
+    end
 
-    "ADVERTENCIA",
+    local valid = {message=true,warn=true,close=true,kick=true}
+    local function applyCommand(c)
+        if type(c) ~= "table" or type(c.id) ~= "string" or #c.id > 100 or #c.id == 0 then return end
+        if type(c.targetUserId) ~= "number" or c.targetUserId ~= me.UserId then return end
+        if type(c.action) ~= "string" or not valid[c.action] then return end
+        if type(c.expiresAt) ~= "number" or type(c.createdAt) ~= "number" then return end
+        local now = os.time()
+        if c.expiresAt <= now or c.createdAt > now+60 or c.expiresAt-c.createdAt > 3600 or c.expiresAt <= c.createdAt then return end
+        if seen[c.id] then return end
+        if type(c.message) ~= "string" or #c.message > 400 then return end
+        seen[c.id] = c.expiresAt
+        if c.action == "message" then
+            notice("SCRIPT HUB | Message",c.message)
+        elseif c.action == "warn" then
+            notice("SCRIPT HUB | Warning",c.message)
+        elseif c.action == "close" then
+            notice("SCRIPT HUB | Closed",c.message)
+            cleanup()
+        elseif c.action == "kick" then
+            if allowDisconnect then
+                cleanup()
+                me:Kick(c.message)
+            else
+                notice("SCRIPT HUB | Disconnect request",c.message.."\nDisconnect not enabled; you remain in the game.")
+            end
+        end
+    end
+    task.spawn(function()
+        while running do
+            local ok,result = pcall(function()
+                local raw = game:HttpGet(feed.."?t="..tostring(os.time()))
+                if #raw > 32768 then error("Feed too large") end
+                return HS:JSONDecode(raw)
+            end)
+            if not running then break end
+            for id,expiry in pairs(seen) do
+                if type(expiry) ~= "number" or expiry <= os.time() then seen[id] = nil end
+            end
+            if ok and type(result) == "table" and result.version == 1 and type(result.commands) == "table" then
+                setStatus("Connected | Last check: "..os.date("%H:%M:%S"))
+                for i,c in ipairs(result.commands) do
+                    if not running or i > 100 then break end
+                    local success,err = pcall(applyCommand,c)
+                    if not success then warn("[SH ADMIN]",err) end
+                end
+            else
+                setStatus("Feed unavailable. Hub functions remain active.")
+            end
+            if running then task.wait(10) end
+        end
+    end)
 
-    "No somos responsables si te banean.",
+    if not isAdmin then return end
+    local admin = windWindow:Tab({Title="Admin",Icon="shield"})
+    admin:Paragraph({Title="Administrator: "..me.Name,Desc="Generate an order, copy JSON and publish it in HubCommands.json on GitHub. The menu does not contain GitHub credentials."})
+    local input = ""
+    local generated
+    local result = admin:Paragraph({Title="Command status",Desc=";message USER text\n;warn USER text\n;close USER text\n;kick USER text (opt-in only)"})
+    local function show(s) pcall(function() result:SetDesc(s) end) end
+    admin:Input({Title="Admin command",Placeholder=";warn Username Message",Callback=function(v) input=tostring(v or "") end})
+    admin:Button({Title="Prepare command",Callback=function()
+        generated = nil
+        local action,target,message = input:match("^%s*;(%a+)%s+([%w_]+)%s+(.+)$")
+        if not action or not valid[action:lower()] or #message > 400 then show("Invalid command. Use ;warn Username Message."); return end
+        action = action:lower()
+        local ok,userId = pcall(function() return P:GetUserIdFromNameAsync(target) end)
+        if not ok or type(userId) ~= "number" then show("Username not found. Use the actual Roblox username."); return end
+        local now = os.time()
+        generated = HS:JSONEncode({version=1,commands={{id=HS:GenerateGUID(false),action=action,targetUserId=userId,message=message,createdAt=now,expiresAt=now+600}}})
+        show("Prepared: "..action.." | "..target.." | expires in 10 min. Copy JSON and publish it on GitHub.\n"..generated)
+    end})
+    admin:Button({Title="Copy command JSON",Callback=function()
+        if not generated then show("Prepare a command first."); return end
+        local ok = false
+        if type(setclipboard) == "function" then ok = pcall(setclipboard,generated) end
+        if ok then show("Copied. Publish in HubCommands.json.") else print(generated); show("Clipboard unavailable; JSON printed in console.\n"..generated) end
+    end})
+end
 
-    8
-)
-
-print("[SH] WINDUI PERFORMANCE EDITION V2.9 LOADED")
-print("[SH] STREET LIFE REMASTERED")
-print("[SH] FRIEND PROTECTION ENABLED")
+local adminOK,adminError = pcall(setupHubAdmin)
+if not adminOK then warn("[SH ADMIN INIT]",adminError) end
