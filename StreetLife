@@ -294,7 +294,7 @@ local canSave=type(writefile)=='function' and type(readfile)=='function' and typ
 local okWindow,Window=pcall(function() return Rayfield:CreateWindow({name='SCRIPT HUB',subtitle='Street Life | V3.4 | CEN',sidebarLayout=true,theme='amethyst',profile='CEN Edition',showName='Script Hub',configuration=canSave and {autoSave=true,autoLoad=true,fileName='StreetLife_V32',customFolder='ScriptHub'} or nil}) end)
 if not okWindow or not Window then warn('[SH] Rayfield window failed: '..tostring(Window)); return end
 local C={Purple=Color3.fromRGB(190,160,255),Blue=Color3.fromRGB(65,155,255),Green=Color3.fromRGB(65,235,145),Red=Color3.fromRGB(255,75,100),White=Color3.fromRGB(245,247,255),Dark=Color3.fromRGB(13,16,23)}
-local cfg={Hitbox=false,Size=1.5,Part="Torso",HitboxRange=100,MaxTargets=3,ShowHitbox=false,Transparency=95,AimLock=false,AimPart="Head",AimRadius=120,AimDistance=350,AimSmoothness=8,ESP=false,FriendESP=true,Distance=true,Health=true,ESPSize=85,MaxDistance=500,Color=C.Purple,Performance=true,InstantTouch=false,CombatBoost=false,BoostAmount=2}
+local cfg={Hitbox=false,Size=1.5,Part="Torso",HitboxRange=100,MaxTargets=3,ShowHitbox=false,Transparency=95,AimLock=false,AimPart="Head",AimRadius=120,AimDistance=350,AimSmoothness=8,ESP=false,FriendESP=true,MinimalESP=false,Distance=true,Health=true,ESPSize=85,MaxDistance=500,Color=C.Purple,Performance=true,InstantTouch=false,CombatBoost=false,BoostAmount=2}
 local running=true
 local con,markers,boxes,friends,prompts,durations,errors={},{},{},{},{},{},{}
 local totalErrors=0
@@ -394,7 +394,8 @@ local function createESP(p)
  local dist=new("TextLabel",card,{Size=UDim2.new(1,-12,0,12),Position=UDim2.fromOffset(9,16),BackgroundTransparency=1,TextColor3=Color3.fromRGB(186,177,207),Font=Enum.Font.Gotham,TextSize=9,TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd})
  local track=new("Frame",card,{Size=UDim2.new(1,-12,0,2),Position=UDim2.new(0,6,1,-5),BackgroundColor3=Color3.fromRGB(64,55,83),BackgroundTransparency=.2,BorderSizePixel=0,ClipsDescendants=true}); new("UICorner",track,{CornerRadius=UDim.new(1,0)})
  local bar=new("Frame",track,{Size=UDim2.fromScale(1,1),BackgroundColor3=C.Green,BorderSizePixel=0}); new("UICorner",bar,{CornerRadius=UDim.new(1,0)})
- local data={char=p.Character,h=h,bb=bb,name=name,dist=dist,track=track,bar=bar,edge=edge,accent=accent,time=-math.huge}; markers[p]=data; return data
+ local minimal=new("TextLabel",bb,{Visible=false,Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Text="",TextColor3=cfg.Color,TextStrokeColor3=Color3.fromRGB(5,4,10),TextStrokeTransparency=.08,Font=Enum.Font.GothamBold,TextSize=13,TextXAlignment=Enum.TextXAlignment.Center})
+ local data={char=p.Character,h=h,bb=bb,card=card,minimal=minimal,name=name,dist=dist,track=track,bar=bar,edge=edge,accent=accent,time=-math.huge}; markers[p]=data; return data
 end
 local function updateESP()
  local my=root(me); if not cfg.ESP or not my or not alive(me) then clearESP(); return end
@@ -409,6 +410,14 @@ local function updateESP()
      m.time=now; local color=f and C.Blue or cfg.Color; m.h.OutlineColor=color; m.edge.Color=color; m.accent.BackgroundColor3=color; m.name.TextColor3=f and C.Blue or C.White; m.name.Text=p.DisplayName
      m.dist.Text=math.floor(d).." studs"; m.dist.Visible=cfg.Distance; m.track.Visible=cfg.Health
      m.bb.Size=UDim2.fromOffset(cfg.ESPSize,(cfg.Distance and 29 or 19)+(cfg.Health and 6 or 0)); m.bb.MaxDistance=cfg.MaxDistance; m.name.TextSize=math.clamp(math.floor(cfg.ESPSize/8.5),8,13)
+     m.card.Visible=not cfg.MinimalESP
+     m.minimal.Visible=cfg.MinimalESP
+     if cfg.MinimalESP then
+      m.minimal.Text=m.dist.Text
+      m.minimal.TextColor3=color
+      m.minimal.TextSize=math.clamp(math.floor(cfg.ESPSize/6.5),11,17)
+      m.bb.Size=UDim2.fromOffset(math.max(100,cfg.ESPSize),24)
+     end
      local ratio=math.clamp(hp.Health/math.max(hp.MaxHealth,1),0,1); m.bar.Size=UDim2.fromScale(ratio,1); m.bar.BackgroundColor3=C.Red:Lerp(C.Green,ratio)
     end end
    end
@@ -455,7 +464,7 @@ slider(aim,"Aim Smoothness","AimSmoothness",2,25,1); slider(aim,"Aim FOV","AimRa
 aim:CreateText({name="VISIBLE CHECK",text="Friends excluded | Visible targets only"})
 local hit=section(Combat,"Hitbox Expander"); hitboxToggle=toggle(hit,"Hitbox Expander","Hitbox",function(v) if not v then clearBoxes() end end,true); slider(hit,"Hitbox Size","Size",1.1,2,.1,clearBoxes); dropdown(hit,"Hitbox Body Part","Part",clearBoxes); slider(hit,"Box Transparency","Transparency",50,100,5)
 local move=section(Combat,"Combat movement"); toggle(move,"Combat Boost","CombatBoost",function() releaseBoost(); boost.blocked=false; boost.tool=nil end,true); slider(move,"Boost amount (+ studs/s)","BoostAmount",1,4,1,function() releaseBoost() end); local boostLabel=move:CreateText({name="Boost status",text="Off | Equipped tool required"})
-local vis=section(Visuals,"Eclipse ESP"); toggle(vis,"Player ESP","ESP",function(v) if not v then clearESP() end end); toggle(vis,"Friend ESP - Blue","FriendESP"); toggle(vis,"Show Distance","Distance"); toggle(vis,"Health Bar","Health"); slider(vis,"ESP Label Size","ESPSize",60,130,5); slider(vis,"ESP Maximum Distance","MaxDistance",100,2000,100)
+local vis=section(Visuals,"Eclipse ESP"); toggle(vis,"Player ESP","ESP",function(v) if not v then clearESP() end end); toggle(vis,"Friend ESP - Blue","FriendESP"); toggle(vis,"Solo color y distancia","MinimalESP",function() for _,m in pairs(markers) do m.time=-math.huge end; updateESP() end); toggle(vis,"Show Distance","Distance"); toggle(vis,"Health Bar","Health"); slider(vis,"ESP Label Size","ESPSize",60,130,5); slider(vis,"ESP Maximum Distance","MaxDistance",100,2000,100)
 vis:CreateColorPicker({name="Other Players Color",color=C.Purple,flag="SH_Color",callback=callback("Color")})
 local interact=section(Player,"Interactions"); toggle(interact,"Instant Touch","InstantTouch",function(v) if v then for p in pairs(prompts) do safe("prompt",applyPrompt,p) end else restorePrompts() end end,true); interact:CreateText({name="Instant Touch",text="Local proximity prompt hold time only."})
 local perf=section(Performance,"FPS Optimization"); toggle(perf,"Performance Mode","Performance"); slider(perf,"Hitbox Range","HitboxRange",25,250,25); slider(perf,"Maximum Targets","MaxTargets",1,10,1); toggle(perf,"Show Hitbox","ShowHitbox",function(v) if not v then for _,d in pairs(boxes) do if d.visual then d.visual:Destroy(); d.visual=nil end end end end)
