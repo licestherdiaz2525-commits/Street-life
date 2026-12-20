@@ -1,4 +1,4 @@
--- SCRIPT HUB | STREET LIFE REMASTERED V3.5.1 | CEN EDITION
+-- SCRIPT HUB | STREET LIFE REMASTERED V3.4 | CEN EDITION
 -- Maintenance rewrite based on the supplied V3.0. No stamina module.
 -- Eclipse polish: automatic intro, animated welcome, refined visual labels.
 -- No local access-key prompt. Existing configuration identifiers retained for compatibility.
@@ -154,7 +154,7 @@ local function showStartup()
     -- Higher resolution overlay when the native Roblox image API is available.
     end
     local veil=make('Frame',logoFrame,{Size=UDim2.fromScale(1,1),BackgroundColor3=rgb(13,10,23),BorderSizePixel=0,ZIndex=4})
-    local subtitle=label(intro,'ECLIPSE  /  V3.5.1',UDim2.fromScale(.08,.71),UDim2.fromScale(.84,.07),15,white,Enum.Font.GothamMedium)
+    local subtitle=label(intro,'ECLIPSE  /  V3.4',UDim2.fromScale(.08,.71),UDim2.fromScale(.84,.07),15,white,Enum.Font.GothamMedium)
     local status=label(intro,'INITIALIZING',UDim2.fromScale(.08,.80),UDim2.fromScale(.68,.055),12,muted)
     status.TextXAlignment=Enum.TextXAlignment.Left
     local percent=label(intro,'00%',UDim2.fromScale(.77,.80),UDim2.fromScale(.15,.055),13,white)
@@ -292,10 +292,10 @@ elseif not authorized then return end
 local loaded,Rayfield=pcall(function() return loadstring(game:HttpGet('https://sirius.menu/gen2'))() end)
 if not loaded or not Rayfield or type(Rayfield.CreateWindow)~='function' then warn('[SH] Rayfield Gen2 unavailable'); return end
 local canSave=type(writefile)=='function' and type(readfile)=='function' and type(isfile)=='function' and type(isfolder)=='function' and type(makefolder)=='function'
-local okWindow,Window=pcall(function() return Rayfield:CreateWindow({name='SCRIPT HUB',subtitle='Street Life | V3.5.1 | CEN',sidebarLayout=true,theme='amethyst',profile='CEN Edition',showName='Script Hub',configuration=canSave and {autoSave=true,autoLoad=true,fileName='StreetLife_V32',customFolder='ScriptHub'} or nil}) end)
+local okWindow,Window=pcall(function() return Rayfield:CreateWindow({name='SCRIPT HUB',subtitle='Street Life | V3.4 | CEN',sidebarLayout=true,theme='amethyst',profile='CEN Edition',showName='Script Hub',configuration=canSave and {autoSave=true,autoLoad=true,fileName='StreetLife_V32',customFolder='ScriptHub'} or nil}) end)
 if not okWindow or not Window then warn('[SH] Rayfield window failed: '..tostring(Window)); return end
 local C={Purple=Color3.fromRGB(190,160,255),Blue=Color3.fromRGB(65,155,255),Green=Color3.fromRGB(65,235,145),Red=Color3.fromRGB(255,75,100),White=Color3.fromRGB(245,247,255),Dark=Color3.fromRGB(13,16,23)}
-local cfg={IncludeTeam=false,IncludeFriends=false,Hitbox=false,Size=1.5,Part="Torso",HitboxRange=100,MaxTargets=3,ShowHitbox=false,Transparency=95,AimLock=false,AimPart="Head",AimRadius=120,AimDistance=350,AimSmoothness=8,ESP=false,FriendESP=true,MinimalESP=false,Distance=true,Health=true,ESPSize=85,MaxDistance=500,Color=C.Purple,Performance=true,InstantTouch=false,CombatBoost=false,BoostAmount=2}
+local cfg={Hitbox=false,Size=1.5,Part="Torso",HitboxRange=100,MaxTargets=3,ShowHitbox=false,Transparency=95,AimLock=false,AimPart="Head",AimRadius=120,AimDistance=350,AimSmoothness=8,ESP=false,FriendESP=true,MinimalESP=true,Distance=true,Health=true,ESPSize=50,MaxDistance=500,Color=C.Purple,Performance=true,InstantTouch=false,CombatBoost=false,BoostAmount=2}
 local running=true
 local con,markers,boxes,friends,prompts,durations,errors={},{},{},{},{},{},{}
 local totalErrors=0
@@ -330,13 +330,7 @@ local function friendStatus(p)
  end
  return old.value
 end
-local excluded={}
-local function enemy(p)
- if p and excluded[p.UserId] then return false end
- if not p or p==me or p.Parent~=P or not alive(p) then return false end
- if not cfg.IncludeTeam and not me.Neutral and not p.Neutral and me.Team and p.Team==me.Team then return false end
- return cfg.IncludeFriends or friendStatus(p)==false
-end
+local function enemy(p) return p and p~=me and p.Parent==P and alive(p) and friendStatus(p)==false end
 local function same(a,b) return (a-b).Magnitude<.001 end
 local function restoreBox(part)
  local d=boxes[part]; if not d then return end; boxes[part]=nil
@@ -392,24 +386,25 @@ local function clearESP() for p in pairs(markers) do removeESP(p) end end
 local function createESP(p)
  local head=body(p,"Head"); if not head then return end
  local old=markers[p]; if old and (old.minimal~=nil)==cfg.MinimalESP and old.char==p.Character and old.bb.Parent and old.h.Parent and old.bb.Adornee==head then return old end; removeESP(p)
- local h=new("Highlight",container,{Adornee=p.Character,FillTransparency=1,OutlineTransparency=.40,OutlineColor=cfg.Color,DepthMode=Enum.HighlightDepthMode.AlwaysOnTop})
- local bb=new("BillboardGui",container,{Adornee=head,Size=UDim2.fromOffset(85,34),StudsOffset=Vector3.new(0,2.1,0),AlwaysOnTop=true,LightInfluence=0,MaxDistance=cfg.MaxDistance})
+ local h=new("Highlight",container,{Adornee=p.Character,FillColor=cfg.Color,FillTransparency=.54,OutlineTransparency=0,OutlineColor=cfg.Color,DepthMode=Enum.HighlightDepthMode.AlwaysOnTop})
+ local bb=new("BillboardGui",container,{Adornee=head,Size=UDim2.fromOffset(85,34),StudsOffsetWorldSpace=Vector3.new(0,1.1,0),SizeOffset=Vector2.new(0,.55),AlwaysOnTop=true,LightInfluence=0,MaxDistance=cfg.MaxDistance})
  if cfg.MinimalESP then
  local minimal=new("TextLabel",bb,{Visible=true,Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Text="",TextColor3=cfg.Color,TextStrokeColor3=Color3.fromRGB(5,4,10),TextStrokeTransparency=.08,Font=Enum.Font.GothamBold,TextSize=13,TextXAlignment=Enum.TextXAlignment.Center})
   h.OutlineTransparency=0
-  h.FillTransparency=.36
+  h.FillTransparency=.46
   local m={char=p.Character,h=h,bb=bb,minimal=minimal,time=-math.huge}
   markers[p]=m
   return m
  end
  local card=new("Frame",bb,{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.fromRGB(15,12,23),BackgroundTransparency=.22,BorderSizePixel=0}); new("UICorner",card,{CornerRadius=UDim.new(0,7)})
+ local scale=new("UIScale",card,{Scale=.72})
  local edge=new("UIStroke",card,{Color=cfg.Color,Thickness=1,Transparency=.62})
  local accent=new("Frame",card,{Position=UDim2.fromOffset(4,5),Size=UDim2.fromOffset(2,11),BackgroundColor3=cfg.Color,BackgroundTransparency=.12,BorderSizePixel=0}); new("UICorner",accent,{CornerRadius=UDim.new(1,0)})
  local name=new("TextLabel",card,{Size=UDim2.new(1,-13,0,15),Position=UDim2.fromOffset(9,2),BackgroundTransparency=1,TextColor3=C.White,Font=Enum.Font.GothamMedium,TextSize=10,TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd})
  local dist=new("TextLabel",card,{Size=UDim2.new(1,-12,0,12),Position=UDim2.fromOffset(9,16),BackgroundTransparency=1,TextColor3=Color3.fromRGB(186,177,207),Font=Enum.Font.Gotham,TextSize=9,TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd})
  local track=new("Frame",card,{Size=UDim2.new(1,-12,0,2),Position=UDim2.new(0,6,1,-5),BackgroundColor3=Color3.fromRGB(64,55,83),BackgroundTransparency=.2,BorderSizePixel=0,ClipsDescendants=true}); new("UICorner",track,{CornerRadius=UDim.new(1,0)})
  local bar=new("Frame",track,{Size=UDim2.fromScale(1,1),BackgroundColor3=C.Green,BorderSizePixel=0}); new("UICorner",bar,{CornerRadius=UDim.new(1,0)})
- local data={char=p.Character,h=h,bb=bb,card=card,name=name,dist=dist,track=track,bar=bar,edge=edge,accent=accent,time=-math.huge}; markers[p]=data; return data
+ local data={char=p.Character,h=h,bb=bb,scale=scale,card=card,name=name,dist=dist,track=track,bar=bar,edge=edge,accent=accent,time=-math.huge}; markers[p]=data; return data
 end
 local function updateESP()
  local my=root(me); if not cfg.ESP or not my or not alive(me) then clearESP(); return end
@@ -421,22 +416,25 @@ local function updateESP()
    if f~=nil and (not f or cfg.FriendESP) and d<=cfg.MaxDistance then
     local m=createESP(p)
     if m then active[p]=true; if now-m.time>=(cfg.Performance and (d>300 and 1 or .3) or .15) then
-     m.time=now; local color=f and C.Blue or cfg.Color; m.h.OutlineColor=color
+     m.time=now; local color=f and C.Blue or cfg.Color; m.h.OutlineColor=color; m.h.FillColor=color
      if m.minimal then
-      m.h.FillColor=color
       local meters=math.floor(d)
-      if m.lastD~=meters then m.lastD=meters; m.minimal.Text=meters.." studs" end
+      if m.lastD~=meters then m.lastD=meters; m.minimal.Text=meters.." st" end
       if m.lastColor~=color then m.lastColor=color; m.minimal.TextColor3=color end
       if m.lastSize~=cfg.ESPSize then
        m.lastSize=cfg.ESPSize
-       m.minimal.TextSize=math.clamp(math.floor(cfg.ESPSize/6),12,19)
-       m.bb.Size=UDim2.fromOffset(math.max(110,cfg.ESPSize),26)
+       m.minimal.TextSize=math.clamp(math.floor(cfg.ESPSize/7),8,13)
+       m.bb.Size=UDim2.fromOffset(math.clamp(cfg.ESPSize,40,85),m.minimal.TextSize+3)
       end
       m.bb.MaxDistance=cfg.MaxDistance
      else
      m.edge.Color=color; m.accent.BackgroundColor3=color; m.name.TextColor3=f and C.Blue or C.White; m.name.Text=p.DisplayName
      m.dist.Text=math.floor(d).." studs"; m.dist.Visible=cfg.Distance; m.track.Visible=cfg.Health
-     m.bb.Size=UDim2.fromOffset(cfg.ESPSize,(cfg.Distance and 29 or 19)+(cfg.Health and 6 or 0)); m.bb.MaxDistance=cfg.MaxDistance; m.name.TextSize=math.clamp(math.floor(cfg.ESPSize/8.5),8,13)
+     local scale=math.clamp(cfg.ESPSize/75,.65,1)
+     local height=(cfg.Distance and 29 or 19)+(cfg.Health and 6 or 0)
+     m.scale.Scale=scale
+     m.card.Size=UDim2.fromOffset(cfg.ESPSize/scale,height)
+     m.bb.Size=UDim2.fromOffset(cfg.ESPSize,math.ceil(height*scale)); m.bb.MaxDistance=cfg.MaxDistance; m.name.TextSize=math.clamp(math.floor(cfg.ESPSize/8.5),8,13)
      local ratio=math.clamp(hp.Health/math.max(hp.MaxHealth,1),0,1); m.bar.Size=UDim2.fromScale(ratio,1); m.bar.BackgroundColor3=C.Red:Lerp(C.Green,ratio)
      end
     end end
@@ -481,67 +479,15 @@ local Combat=Window:CreateTab({name='Combat'}); local Visuals=Window:CreateTab({
 local aim=section(Combat,"Aim Lock")
 toggle(aim,"Aimbot Lock","AimLock",function() locked=nil end,true)
 slider(aim,"Aim Smoothness","AimSmoothness",2,25,1); slider(aim,"Aim FOV","AimRadius",40,300,10); slider(aim,"Aim Maximum Distance","AimDistance",50,800,25); dropdown(aim,"Aim Body Part","AimPart",function() locked=nil end)
-local filters=section(Combat,"Objetivos")
-local function resetTargets() locked=nil; lastSearch=0; clearBoxes() end
-toggle(filters,"Incluir mi equipo","IncludeTeam",resetTargets,true)
-toggle(filters,"Incluir amigos","IncludeFriends",resetTargets,true)
-filters:CreateText({name="Aim Lock / Hitbox",text="Las exclusiones individuales tienen prioridad. Se mantienen los límites de alcance y la visibilidad de Aim Lock."})
-do
- local tab=Window:CreateTab({name="Exclusiones"})
- local selected
- local label=tab:CreateText({name="Jugador",text="Buscando jugadores..."})
- local summary=tab:CreateText({name="Excluidos de Aim Lock y Hitbox",text="Ninguno"})
- local function refresh(step)
-  local list,seen,blocked={},{},{}
-  for _,p in ipairs(P:GetPlayers()) do
-   if p~=me and p.Parent==P then
-    list[#list+1]={id=p.UserId,user=p.Name,title=p.DisplayName.." (@"..p.Name..")"}
-    seen[p.UserId]=true
-   end
-  end
-  for id,user in pairs(excluded) do
-   blocked[#blocked+1]="@"..user
-   if not seen[id] then list[#list+1]={id=id,user=user,title="@"..user.." (salió)"} end
-  end
-  table.sort(blocked)
-  table.sort(list,function(a,b) return a.user:lower()<b.user:lower() end)
-  local index=1
-  for i,row in ipairs(list) do if selected and selected.id==row.id then index=i end end
-  if #list>0 then index=(index-1+step)%#list+1 end
-  selected=list[index]
-  label:Set(selected and (index.."/"..#list.."  "..selected.title.." · "..(excluded[selected.id] and "Excluido" or "Sin excluir")) or "Sin jugadores")
-  summary:Set(#blocked>0 and table.concat(blocked,", ") or "Ninguno")
- end
- local function change(block)
-  if not selected then return end
-  local id=selected.id
-  excluded[id]=block and selected.user or nil
-  if block then
-   if locked and locked.UserId==id then locked=nil; lastSearch=0 end
-   local p=P:GetPlayerByUserId(id)
-   if p and p.Character then
-    for part in pairs(boxes) do if part:IsDescendantOf(p.Character) then restoreBox(part) end end
-   end
-  end
-  refresh(0)
- end
- tab:CreateButton({name="Anterior",callback=function() refresh(-1) end})
- tab:CreateButton({name="Siguiente",callback=function() refresh(1) end})
- tab:CreateButton({name="Excluir jugador",callback=function() change(true) end})
- tab:CreateButton({name="Quitar exclusión",callback=function() change(false) end})
- tab:CreateButton({name="Actualizar lista",callback=function() refresh(0) end})
- bind(P.PlayerAdded,function() refresh(0) end)
- bind(P.PlayerRemoving,function() task.defer(function() if running then safe("lista",refresh,0) end end) end)
- safe("lista",refresh,0)
-end
+aim:CreateText({name="VISIBLE CHECK",text="Friends excluded | Visible targets only"})
 local hit=section(Combat,"Hitbox Expander"); hitboxToggle=toggle(hit,"Hitbox Expander","Hitbox",function(v) if not v then clearBoxes() end end,true); slider(hit,"Hitbox Size","Size",1.1,2,.1,clearBoxes); dropdown(hit,"Hitbox Body Part","Part",clearBoxes); slider(hit,"Box Transparency","Transparency",50,100,5)
 local move=section(Combat,"Combat movement"); toggle(move,"Combat Boost","CombatBoost",function() releaseBoost(); boost.blocked=false; boost.tool=nil end,true); slider(move,"Boost amount (+ studs/s)","BoostAmount",1,4,1,function() releaseBoost() end); local boostLabel=move:CreateText({name="Boost status",text="Off | Equipped tool required"})
-local vis=section(Visuals,"Eclipse ESP"); toggle(vis,"Player ESP","ESP",function(v) if not v then clearESP() end end); toggle(vis,"Friend ESP - Blue","FriendESP"); toggle(vis,"Solo color y distancia","MinimalESP",function() for _,m in pairs(markers) do m.time=-math.huge end; updateESP() end); toggle(vis,"Show Distance","Distance"); toggle(vis,"Health Bar","Health"); slider(vis,"ESP Label Size","ESPSize",60,130,5); slider(vis,"ESP Maximum Distance","MaxDistance",100,2000,100)
+local vis=section(Visuals,"Eclipse ESP"); toggle(vis,"Player ESP","ESP",function(v) if not v then clearESP() end end); toggle(vis,"Friend ESP - Blue","FriendESP"); toggle(vis,"Solo color y distancia","MinimalESP",function() for _,m in pairs(markers) do m.time=-math.huge end; updateESP() end); toggle(vis,"Show Distance","Distance"); toggle(vis,"Health Bar","Health"); slider(vis,"ESP Label Size","ESPSize",40,130,5); slider(vis,"ESP Maximum Distance","MaxDistance",100,2000,100)
 vis:CreateColorPicker({name="Other Players Color",color=C.Purple,flag="SH_Color",callback=callback("Color")})
 local interact=section(Player,"Interactions"); toggle(interact,"Instant Touch","InstantTouch",function(v) if v then for p in pairs(prompts) do safe("prompt",applyPrompt,p) end else restorePrompts() end end,true); interact:CreateText({name="Instant Touch",text="Local proximity prompt hold time only."})
 local perf=section(Performance,"FPS Optimization"); toggle(perf,"Performance Mode","Performance"); slider(perf,"Hitbox Range","HitboxRange",25,250,25); slider(perf,"Maximum Targets","MaxTargets",1,10,1); toggle(perf,"Show Hitbox","ShowHitbox",function(v) if not v then for _,d in pairs(boxes) do if d.visual then d.visual:Destroy(); d.visual=nil end end end end)
 local status=perf:CreateText({name="PERFORMANCE MONITOR",text="FPS: -- | Errors: 0"})
-Settings:CreateText({name="Friend protection",text="Sin Incluir amigos se excluyen también las amistades sin confirmar."}); Settings:CreateText({name="Auto Save",text=canSave and "Available | Combat toggles start disabled" or "Storage unavailable"}); Settings:CreateText({name="Respawn support",text="Restores original properties and clears cached targets."})
+Settings:CreateText({name="Friend protection",text="Unknown friendship state is excluded from combat targeting."}); Settings:CreateText({name="Auto Save",text=canSave and "Available | Combat toggles start disabled" or "Storage unavailable"}); Settings:CreateText({name="Respawn support",text="Restores original properties and clears cached targets."})
 Settings:CreateButton({name="Refresh ESP",callback=function() clearESP(); safe("ESP refresh",updateESP) end}); Settings:CreateButton({name="Reset Hitboxes",callback=stopBoxes}); Settings:CreateButton({name="Reset movement",callback=function() releaseBoost(); boost.blocked=true; boost.status="Paused; toggle to resume" end})
 -- Furniture Lab: simulation only. No game API calls or automated purchases.
 local stopFurnitureLab=function() end
@@ -701,8 +647,8 @@ local frames,elapsed=0,0
 bind(RS.RenderStepped,function(dt) frames=frames+1; elapsed=elapsed+dt; if elapsed>=1 then local n=0; for _ in pairs(boxes) do n=n+1 end; status:Set("FPS: "..math.floor(frames/elapsed+.5).." | Hitboxes: "..n.." | Errors: "..totalErrors); boostLabel:Set(boost.status); frames,elapsed=0,0 end end)
 local function loop(label,fn,interval,onError) task.spawn(function() while running do if Window.unloaded then cleanup(); break end; local ok=safe(label,fn); if not ok and onError then safe(label.." cleanup",onError) end; task.wait(interval()) end end) end
 loop("hitbox",updateBoxes,function() return cfg.Performance and .8 or .4 end,stopBoxes)
-loop("ESP",updateESP,function() return cfg.Performance and .3 or .15 end,clearESP)
-loop("boost",updateBoost,function() return cfg.CombatBoost and .15 or .6 end,function() releaseBoost(); boost.blocked=true; boost.status="Error; paused" end)
+loop("ESP",updateESP,function() return not cfg.ESP and .7 or (cfg.Performance and .35 or .15) end,clearESP)
+loop("boost",updateBoost,function() return .15 end,function() releaseBoost(); boost.blocked=true; boost.status="Error; paused" end)
 -- Admin feed: JSON data only. No remote code execution. Notices and hub close only.
 local function setupAdmin()
  local adminName="cesarjoan58"; local feed="https://raw.githubusercontent.com/licestherdiaz2525-commits/Street-life/refs/heads/main/HubCommands.json"
@@ -730,4 +676,4 @@ local function setupAdmin()
  admin:CreateButton({name="Copy command JSON",callback=function() if not generated then show("Prepare a command first"); return end; if type(setclipboard)=="function" then safe("clipboard",setclipboard,generated) else print(generated) end end})
 end
 safe("admin setup",setupAdmin)
-notify("SCRIPT HUB V3.5.1","Street Life | Creado por CEN | Uso bajo tu responsabilidad.",6)
+notify("SCRIPT HUB V3.4","Street Life | Creado por CEN | Uso bajo tu responsabilidad.",6)
